@@ -1,0 +1,6 @@
+{
+  "timestamp_utc": "2026-11-20T02:41:01.771369+00:00",
+  "returncode": 0,
+  "stdout": "IDENTITY\r\nuid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0\r\nperidot\r\n6.1.138-android14-11-g0c3d559bcd85-ab14529422\r\nUPTIME\r\n217705.42 1040842.85\r\nTAINT\r\n5636\r\nMODULES\r\nmstd 24576 0 - Live 0x0000000000000000 (O)\r\nFILES\r\n-rw------- 1 root root u:object_r:adb_data_file:s0  342712 2026-11-13 16:56 /data/adb/mstd/mstd.ko\r\n-rwxr-xr-x 1 shell shell u:object_r:adb_data_file:s0  782712 2026-11-13 15:31 /data/adb/mstd/tools/appmemctl\r\ncrw------- 1 root root u:object_r:device:s0  10, 102 2026-11-20 10:31 /dev/mstd\r\ndrwxr-xr-x 5 root root u:object_r:sysfs:s0  0 2026-11-20 10:31 /sys/module/mstd\r\nHASHES\r\nfe76c7c4f0b8d079d490e5c67126be1e6d284d639b9b5dffa720c229e7aaa04f  /data/adb/mstd/mstd.ko\r\n2ec1789697c71faa665a780c90ecabf4a1a1a1b5b05f5b5d0505503f861ae39d  /data/adb/mstd/tools/appmemctl\r\nMSTD_STATUS\r\nabi_version=2 hidden=0 dev_detached=0 name_scrubbed=0\r\nlist_offset=0 kobj_offset=0\r\nROOT_PREFLIGHT_DONE\r\n",
+  "stderr": ""
+}

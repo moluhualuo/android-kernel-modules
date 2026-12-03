@@ -1,0 +1,232 @@
+[
+ {
+  "from": "verify-on-device.sh",
+  "to": "out/peridot-6.1.138-android14-11-a16sdk36/host/verify-on-device.sh",
+  "sha256": "114936209b7c0bfd50307a5c14c7ee2f901dcc434e9f415eec17a15af734086a"
+ },
+ {
+  "from": "check-ko.sh",
+  "to": "out/peridot-6.1.138-android14-11-a16sdk36/host/check-ko.sh",
+  "sha256": "be6dee3e40ab0c24eba72d60bcd52fa982f7bb74ebfbc7c2353e2b1ed8a2123b"
+ },
+ {
+  "from": ".kmod-report.txt",
+  "to": "out/logs/kmod-report.txt",
+  "sha256": "db99d6bc80ee902f13b40aea0a476fb709c9778fee0069012473b5b8c27639b4"
+ },
+ {
+  "from": ".kmod-report2.txt",
+  "to": "out/logs/kmod-report2.txt",
+  "sha256": "4b459784b0388b7ca1b77d72a12f740faa2875ee478e5ee5191c562cd49bbd71"
+ },
+ {
+  "from": ".kmod-report3.txt",
+  "to": "out/logs/kmod-report3.txt",
+  "sha256": "3c5097c118ec63846eddc460b46c8a86542d5eb81a72bb2250d9e89fd97b0d0a"
+ },
+ {
+  "from": ".kmod-report4.txt",
+  "to": "out/logs/kmod-report4.txt",
+  "sha256": "2f5c8cfc080f159eadad40250e110e499cb8ceed55ef171443f4d45fda507faa"
+ },
+ {
+  "from": ".kmod-report5.txt",
+  "to": "out/logs/kmod-report5.txt",
+  "sha256": "0e03927919be46b4a9fb7f40b518e2d49c99aba32a536b0cde6fabcbc0b91031"
+ },
+ {
+  "from": ".kmod-report7.txt",
+  "to": "out/logs/kmod-report7.txt",
+  "sha256": "9754e986152cf667a9be30c5761d5c5b116b53eaf600c76e7939e127aa5f6938"
+ },
+ {
+  "from": ".tree-config-keys.txt",
+  "to": "out/logs/tree-config-keys.txt",
+  "sha256": "8688a4d2e264c901c8911ec62680d9cdefa315659fa2071e0672af5c33f9bec4"
+ },
+ {
+  "from": "crc-report.txt",
+  "to": "out/logs/crc-report.txt",
+  "sha256": "22b69798cd4fd644c596a61d43bbabbcdd5000f10237d7175af2dc9397d34220"
+ },
+ {
+  "from": ".oem-source-research-cache.json",
+  "to": "out/research/oem-source-research-cache.json",
+  "sha256": "d911f69250f0e9da8b0f8e38997a7c59c7340d9e31cf3f5e86fe36838c3c8110"
+ },
+ {
+  "from": ".vivo-source-research-cache.json",
+  "to": "out/research/vivo-source-research-cache.json",
+  "sha256": "b4550d6212b7c481d6c9864be35fbfc9ae068aa795869d8b73d811baf7e250d5"
+ },
+ {
+  "from": "driver_matrix.py",
+  "to": "tools/driver_matrix.py",
+  "sha256": "ebb91af44f237d45599dc7b0e6817faed2cbe8e2dca00c9ec54d81f12c70f730"
+ },
+ {
+  "from": "test_driver_matrix.py",
+  "to": "tools/test_driver_matrix.py",
+  "sha256": "925bf3756a146b03de2d0a9c668e6b6281a42153ffd6ecfc664f7346106601b7"
+ },
+ {
+  "from": "ko_audit.py",
+  "to": "tools/ko_audit.py",
+  "sha256": "36513ef8567c99d1b5841aaecc6426304898ba1f55abb1f79b0a0cb0e480f117"
+ },
+ {
+  "from": "targets.json",
+  "to": "out/research/targets.json",
+  "sha256": "2aa4c6fd043022f015d4f5ee47d04f677704d7723d49579bf0ff87e1ce7dd50c"
+ },
+ {
+  "from": "truthcheck/from_mstd.bin",
+  "to": "artifacts/truthcheck/from_mstd.bin",
+  "sha256": "ba10ce28411b2050f781d009d00cddc44a9cd95d8eeb136d4ef87fe4f02be50d"
+ },
+ {
+  "from": "truthcheck/from_mstd.run2.bin",
+  "to": "artifacts/truthcheck/from_mstd.run2.bin",
+  "sha256": "1d78bca69fe03552c39fa364785645d67184701ff985805470fa092f7fffd47d"
+ },
+ {
+  "from": "truthcheck/truth.bin",
+  "to": "artifacts/truthcheck/truth.bin",
+  "sha256": "ed08de236f5dadb25ae5791557beeb6036fc1627220bc0c7d7ca0d4028fbb9cf"
+ },
+ {
+  "from": ".cfgkeys.sh",
+  "to": "tools/scratch/cfgkeys.sh",
+  "sha256": "6bfe39a6ef0f50ee1aad8b59006451be95dc5643fef6fb3f85b8c5b97ce710f6"
+ },
+ {
+  "from": ".crc-cmp.py",
+  "to": "tools/scratch/crc-cmp.py",
+  "sha256": "58d0076aea805c2c93c16e6e7878f30a6c7f74eab9bd311b200758d4a101bb50"
+ },
+ {
+  "from": ".devcheck.sh",
+  "to": "tools/scratch/devcheck.sh",
+  "sha256": "4f65af5243ccc0e8779342b2416aad44d79b54946e1e99657b61d0779776d855"
+ },
+ {
+  "from": ".devprobe.sh",
+  "to": "tools/scratch/devprobe.sh",
+  "sha256": "077b8ca494df03b4d3156112fc4496ba19ec7282bf36c11f6ef561ad02cca4e9"
+ },
+ {
+  "from": ".ko-inspect.py",
+  "to": "tools/scratch/ko-inspect.py",
+  "sha256": "9f56d3c3556a398ee5fe6c858385eeb6546fbc7ea96e51d565f35e6fb78c36b1"
+ },
+ {
+  "from": ".kprobe.sh",
+  "to": "tools/scratch/kprobe.sh",
+  "sha256": "d2437e3b5c6630cfd9002eddffc9948e0598b9be3e0d25ae2115e78b5a446576"
+ },
+ {
+  "from": ".kprobe2.sh",
+  "to": "tools/scratch/kprobe2.sh",
+  "sha256": "3cd22ebef8b320929555287c03a9c85aa9993e4d4e9131bdb1faabb523b28717"
+ },
+ {
+  "from": ".kprobe3.sh",
+  "to": "tools/scratch/kprobe3.sh",
+  "sha256": "694d1c41c4075d484f260b8e717fdadeb623588640ad4be868f8abf7812fc901"
+ },
+ {
+  "from": ".kprobe4.sh",
+  "to": "tools/scratch/kprobe4.sh",
+  "sha256": "10f144ddf092ecb0098ca888b0a7db1152a7aa0180e6c690129df1adb2488695"
+ },
+ {
+  "from": ".kprobe5.sh",
+  "to": "tools/scratch/kprobe5.sh",
+  "sha256": "10aa90e06c54621b27f14c89f6591a0f66cc7e87156d659ec6864ddc44384594"
+ },
+ {
+  "from": ".kprobe6.sh",
+  "to": "tools/scratch/kprobe6.sh",
+  "sha256": "c4422b94fbdba260b642610ae5bee77df9c36d8a6c23e8c7213377aebc1baa88"
+ },
+ {
+  "from": ".kprobe7.sh",
+  "to": "tools/scratch/kprobe7.sh",
+  "sha256": "a054ba8d297884b2205c239c237a134a263e93e369bf86f63e4e174b5b9390c0"
+ },
+ {
+  "from": ".lic.py",
+  "to": "tools/scratch/lic.py",
+  "sha256": "e0abc04fbb55ee895192fb9d8436bd92c02fc2d336103eb8aa119141c0fa6cc9"
+ },
+ {
+  "from": ".single.sh",
+  "to": "tools/scratch/single.sh",
+  "sha256": "965fc04afd1a1fe0af8acb0e9848e8d055576e2c49b3e88a21e16c018106f061"
+ },
+ {
+  "from": ".stg-parse.py",
+  "to": "tools/scratch/stg-parse.py",
+  "sha256": "be1054a031f912c1c30091b4896ec3cd6dedbdf42f63f13df6bdb7f02f8fa91d"
+ },
+ {
+  "from": ".symcov.py",
+  "to": "tools/scratch/symcov.py",
+  "sha256": "b1e014a393e24e659f247c9eba0c53e8f9456059271545b965340aa6c7a22670"
+ },
+ {
+  "from": ".syntax.sh",
+  "to": "tools/scratch/syntax.sh",
+  "sha256": "c9f60df3832a5be1841da8ebfab456349780edb24f055e96bc8b77ce322f836c"
+ },
+ {
+  "from": ".undef.py",
+  "to": "tools/scratch/undef.py",
+  "sha256": "9a2711532d9d3a0c60e2ee3e7283d896fd7c2c483de665641c544e44842f854f"
+ },
+ {
+  "from": ".vmstat.py",
+  "to": "tools/scratch/vmstat.py",
+  "sha256": "1e87e20417a044f5948b1b17ae861bacd196442201c79543755f51c45b80ca9a"
+ },
+ {
+  "from": "dist/deploy-and-probe.sh",
+  "to": "out/peridot-6.1.138-android14-11-a16sdk36/sh/deploy-and-probe.sh",
+  "sha256": "9cd82c21e52e6c60a2b9f7463d00764b223ec397321e6eea55794429ea0a4582"
+ },
+ {
+  "from": "_img/extracted",
+  "to": "artifacts/init_boot/extracted",
+  "sha256": null
+ },
+ {
+  "from": "_img/ramdisk",
+  "to": "artifacts/init_boot/ramdisk",
+  "sha256": null
+ },
+ {
+  "from": "_img/chkfb.sh",
+  "to": "tools/scratch/chkfb.sh",
+  "sha256": "744381180788f3c308dd7c1c6539685db32f8338eafd93f88124972be1c6f35b"
+ },
+ {
+  "from": "_img/cmp_e_c.sh",
+  "to": "tools/scratch/cmp_e_c.sh",
+  "sha256": "3107425f50bb1331cb045fe72720f6ff1aa636e1a80900a1d2d2e64a264515f1"
+ },
+ {
+  "from": "_img/peek_boot.sh",
+  "to": "tools/scratch/peek_boot.sh",
+  "sha256": "695079a44e946fdc1fe20fdb78de61fde7954ff646a8e235767526b6139e9d92"
+ },
+ {
+  "from": "test-modhide-fix.sh",
+  "to": "out/peridot-6.1.138-android14-11-a16sdk36/sh/test-modhide-fix.sh",
+  "sha256": "eec0ac83d9b0a7017f82a8e500bf5e9067c416ffe80195f2e1bf89439169f0b0"
+ },
+ {
+  "from": "verify-group-real.sh",
+  "to": "out/peridot-6.1.138-android14-11-a16sdk36/sh/verify-group-real.sh",
+  "sha256": "573036b7afcd2e3340525ffb67698db4a2488b9419f7443608d372b733fc9b66"
+ }
+]

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "builds": [
+    {
+      "target": "android14-6.1-arm64-4k",
+      "kernel_out": "/path/to/matching/android14-6.1/out",
+      "llvm": "/path/to/clang-r487747c/bin/",
+      "expected_release": "6.1.138-android14-11-g0c3d559bcd85-ab14529422"
+    },
+    {
+      "target": "android15-6.6-arm64-16k",
+      "kernel_out": "/path/to/matching/android15-6.6-16k/out",
+      "llvm": "1"
+    }
+  ]
+}

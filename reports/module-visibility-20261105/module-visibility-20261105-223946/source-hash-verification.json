@@ -1,0 +1,26 @@
+﻿[
+    {
+        "Path":  "D:\\xianmu\\nh\\android-kernel\\appmem\\appmem.c",
+        "Before":  "ED84F05EE9CC0149E1A73B1576D3E43CF9AE7718530A3CF030A4829E115E5894",
+        "After":  "ED84F05EE9CC0149E1A73B1576D3E43CF9AE7718530A3CF030A4829E115E5894",
+        "Unchanged":  true
+    },
+    {
+        "Path":  "D:\\xianmu\\nh\\android-kernel\\appmem-module\\appmem.c",
+        "Before":  "048D2177658426268D9F51422FD279E22B3E2E9A368B7DA33258FA74D26F684D",
+        "After":  "048D2177658426268D9F51422FD279E22B3E2E9A368B7DA33258FA74D26F684D",
+        "Unchanged":  true
+    },
+    {
+        "Path":  "D:\\xianmu\\nh\\android-kernel\\appmem-module\\Kconfig",
+        "Before":  "72037CFCF77C1D8AC50748503DB5BC2CA4E1D83B93BAA8C6F7DD1F05726E2F82",
+        "After":  "72037CFCF77C1D8AC50748503DB5BC2CA4E1D83B93BAA8C6F7DD1F05726E2F82",
+        "Unchanged":  true
+    },
+    {
+        "Path":  "D:\\xianmu\\nh\\android-kernel\\appmem-module\\Kbuild",
+        "Before":  "AD86A251050A13B59C34D15B57CC861866F64400E0432D33C97ED31AA585D2C8",
+        "After":  "AD86A251050A13B59C34D15B57CC861866F64400E0432D33C97ED31AA585D2C8",
+        "Unchanged":  true
+    }
+]

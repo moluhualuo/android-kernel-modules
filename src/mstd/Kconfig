@@ -1,0 +1,15 @@
+config APPMEM_DEBUG
+	tristate "Generic memory access utility (mstd)"
+	depends on MMU && MODULES
+	default n
+	help
+	  PID-bound memory access interface, stealth build.
+	  Loads as module "mstd" with a neutral device name (devname param,
+	  default "mstd"). Optional self-hiding: hide_on_load=1 unlinks the
+	  module from `modules` and sysfs under module_mutex; scrub_on_hide=1
+	  zeroes the in-struct name; detach_on_bind=1 detaches the misc device
+	  after the first successful BIND. This version resolves private
+	  kernel interfaces at runtime and requires an exact-kernel ABI;
+	  it does not provide stable GKI KMI compatibility.
+	  Requires CAP_SYS_PTRACE and preserves ptrace/LSM access checks.
+	  Do not enable in production configurations.

@@ -1,0 +1,910 @@
+--- baseline/appmem.c	2026-11-09 09:07:17.478941900 +0800
++++ appmem.c	2026-11-09 09:11:00.637689900 +0800
+@@ -1,9 +1,38 @@
+ // SPDX-License-Identifier: GPL-2.0
++/*
++ * appmem — Ptrace-policy checked application data memory interface.
++ * stealth build (loads as module "mstd").
++ *
++ * v2: self-hiding integrated (mechanics ported from modhide v2):
++ *   - hide_on_load=1       init self-hides: unlink from `modules` +
++ *                          kobject_del, optional name scrub, all under
++ *                          module_mutex (load_module already holds it).
++ *   - scrub_on_hide=1      zero struct module name[] on hide; restored on show.
++ *   - detach_on_bind=1     first successful APPMEM_BIND detaches the misc
++ *                          device (/proc/misc + /sys/class/misc + node);
++ *                          already-open fds keep working (.owner/.fops bound
++ *                          at open). One-shot: never re-registered.
++ *   - APPMEM_HIDE/DETACH/STATUS ioctls for on-demand control.
++ *
++ * Lock order (checked): module_mutex -> am_stealth_mutex.
++ *   init/exit run under load_module/delete_module which hold module_mutex
++ *   already (have_module_mutex=true variants; re-locking would self-deadlock).
++ *   ioctl paths take module_mutex themselves (have_module_mutex=false).
++ *   am_stealth_mutex is never taken before module_mutex anywhere.
++ *
++ * Failure safety:
++ *   hide fails only in probe (list neighbor / kobject kset checks) before any
++ *   mutation; show tolerates -EEXIST on kobject_add and keeps hidden=true
++ *   until the relink succeeds, so a half-restored state converges on retry.
++ *   exit restores visibility first, then deregisters the device only if it
++ *   was never detached (double misc_deregister = misc_list UAF).
++ */
+ #include <linux/capability.h>
+ #include <linux/compat.h>
+ #include <linux/err.h>
+ #include <linux/fs.h>
+ #include <linux/init.h>
++#include <linux/kobject.h>
+ #include <linux/kernel.h>
+ #include <linux/miscdevice.h>
+ #include <linux/mm.h>
+@@ -14,6 +43,7 @@
+ #include <linux/sched/mm.h>
+ #include <linux/sched/task.h>
+ #include <linux/slab.h>
++#include <linux/string.h>
+ #include <linux/uaccess.h>
+ #include "appmem.h"
+ 
+@@ -22,151 +52,406 @@
+     struct pid *pid;
+ };
+ 
++/* Forward decl: stealth paths below detach this device. */
++static struct miscdevice appmem_device;
++
++/* ---------------- stealth state ---------------- */
++
++static bool am_hidden;
++static bool am_dev_detached;
++static bool am_name_scrubbed;
++static unsigned int am_list_offset;
++static unsigned int am_kobj_offset;
++static struct list_head *am_saved_prev;
++static struct list_head *am_saved_next;
++static struct kobject *am_saved_parent;
++static char am_saved_name[MODULE_NAME_LEN];
++
++/* Serializes one-shot checks (dev_detached) and state transitions. */
++static DEFINE_MUTEX(am_stealth_mutex);
++
++static bool am_hide_on_load;
++static bool am_scrub_on_hide;
++static bool am_detach_on_bind;
++static char *am_devname = "mstd";
++module_param_named(hide_on_load, am_hide_on_load, bool, 0);
++module_param_named(scrub_on_hide, am_scrub_on_hide, bool, 0);
++module_param_named(detach_on_bind, am_detach_on_bind, bool, 0);
++module_param_named(devname, am_devname, charp, 0);
++MODULE_PARM_DESC(hide_on_load, "unlink self from module enumeration right after init");
++MODULE_PARM_DESC(scrub_on_hide, "zero struct module name[] when hiding");
++MODULE_PARM_DESC(detach_on_bind, "detach misc device after first successful BIND");
++MODULE_PARM_DESC(devname, "misc device name (default mstd)");
++
++/* Kernel-space pointer sanity per architecture (probe aid, not a boundary). */
++static bool am_is_kernel_ptr(unsigned long v)
++{
++#if defined(CONFIG_ARM64)
++	return (v >> 48) == 0xffffUL;
++#elif defined(CONFIG_X86_64)
++	return (v >> 47) == 0x1ffffUL;
++#elif defined(CONFIG_RISCV) && defined(CONFIG_64BIT)
++	return (v >> 34) == 0x3ffffff0UL;
++#else
++	return (v >> 30) == 0x3UL;
++#endif
++}
++
++static int am_probe_list(struct module *mod)
++{
++	struct list_head *node = &mod->list;
++
++	am_list_offset = (unsigned int)((char *)node - (char *)mod);
++	if (!am_is_kernel_ptr((unsigned long)node->prev) ||
++	    !am_is_kernel_ptr((unsigned long)node->next))
++		return -ENOENT;
++	/* Mutual links prove this is really the live `modules` list node. */
++	if (node->prev->next != node || node->next->prev != node)
++		return -ENOENT;
++	return 0;
++}
++
++static int am_probe_kobj(struct module *mod)
++{
++	struct kobject *kobj = &mod->mkobj.kobj;
++
++	am_kobj_offset = (unsigned int)((char *)kobj - (char *)mod);
++	if (!kobj->kset || !kobj->kset->name)
++		return -ENOENT;
++	if (strcmp(kobj->kset->name, "module"))
++		return -ENOENT;
++	return 0;
++}
++
++/*
++ * Core hide. have_module_mutex: init runs under load_module which already
++ * holds module_mutex — callers there pass true and this function must NOT
++ * re-lock. ioctl callers pass false and the lock is taken here.
++ * am_stealth_mutex must be held by the caller.
++ */
++static int __am_hide_locked(bool scrub, bool have_module_mutex)
++{
++	struct module *mod = THIS_MODULE;
++	int ret;
++
++	if (am_hidden)
++		return 0;
++
++	if (!have_module_mutex)
++		mutex_lock(&module_mutex);
++	ret = am_probe_list(mod);
++	if (!ret)
++		ret = am_probe_kobj(mod);
++	if (ret)
++		goto out_unlock;
++
++	am_saved_prev = mod->list.prev;
++	am_saved_next = mod->list.next;
++	am_saved_parent = mod->mkobj.kobj.parent;	/* kobject_del clears it */
++	list_del(&mod->list);
++	kobject_del(&mod->mkobj.kobj);
++
++	if (scrub && !am_name_scrubbed) {
++		memcpy(am_saved_name, mod->name, MODULE_NAME_LEN);
++		memset(mod->name, 0, MODULE_NAME_LEN);
++		am_name_scrubbed = true;
++	}
++	am_hidden = true;
++	ret = 0;
++
++out_unlock:
++	if (!have_module_mutex)
++		mutex_unlock(&module_mutex);
++	return ret;
++}
++
++/* ioctl/init entry: wraps __am_hide_locked with the am lock. */
++static int am_hide(bool scrub, bool have_module_mutex)
++{
++	int ret;
++
++	mutex_lock(&am_stealth_mutex);
++	ret = __am_hide_locked(scrub, have_module_mutex);
++	mutex_unlock(&am_stealth_mutex);
++	return ret;
++}
++
++/*
++ * Core show. Order mirrors modhide v2: restore name, kobject_add (tolerate
++ * -EEXIST), verify neighbors, relink. hidden stays true until relink lands,
++ * so a partial restore is retried safely.
++ */
++static int __am_show_locked(bool have_module_mutex)
++{
++	struct module *mod = THIS_MODULE;
++	struct list_head *node = &mod->list;
++	int ret;
++
++	if (!am_hidden)
++		return 0;
++
++	if (!have_module_mutex)
++		mutex_lock(&module_mutex);
++
++	if (am_name_scrubbed) {
++		memcpy(mod->name, am_saved_name, MODULE_NAME_LEN);
++		am_name_scrubbed = false;
++	}
++	ret = kobject_add(&mod->mkobj.kobj, am_saved_parent, "%s", mod->name);
++	if (ret == -EEXIST) {
++		/* Directory already present (e.g. retry after failed relink). */
++		ret = 0;
++	} else if (ret) {
++		/* Half state: name restored, kobject missing. Retry converges. */
++		goto out_unlock;
++	}
++
++	if (am_saved_prev->next != node || am_saved_next->prev != node) {
++		ret = -EAGAIN;	/* neighbors changed while hidden; stay hidden */
++		goto out_unlock;
++	}
++	list_add(node, am_saved_prev);
++	am_hidden = false;
++	ret = 0;
++
++out_unlock:
++	if (!have_module_mutex)
++		mutex_unlock(&module_mutex);
++	return ret;
++}
++
++/* exit path: module_mutex already held by delete_module. */
++static int am_show_on_exit(void)
++{
++	int ret;
++
++	mutex_lock(&am_stealth_mutex);
++	ret = __am_show_locked(true);
++	mutex_unlock(&am_stealth_mutex);
++	return ret;
++}
++
++/* One-shot device detach. Already-open fds are unaffected (fops bound at open). */
++static int am_detach_device(void)
++{
++	bool did = false;
++
++	/*
++	 * Decision is atomic under the am lock; the deregister itself runs
++	 * outside it (misc_deregister takes misc_mtx internally and may sleep).
++	 * A second entry sees dev_detached=true and returns — a second
++	 * misc_deregister would list_del an already-removed miscdevice->list
++	 * node (misc_list UAF). detach touches no module state, so it needs
++	 * no module_mutex; global lock order is preserved everywhere.
++	 */
++	mutex_lock(&am_stealth_mutex);
++	if (!am_dev_detached) {
++		am_dev_detached = true;
++		did = true;
++	}
++	mutex_unlock(&am_stealth_mutex);
++
++	if (did)
++		misc_deregister(&appmem_device);
++	return 0;
++}
++
++static long am_ioctl_status(unsigned long arg)
++{
++	struct appmem_status st;
++
++	mutex_lock(&am_stealth_mutex);
++	st.abi_version = APPMEM_ABI_VERSION;
++	st.hidden = am_hidden;
++	st.dev_detached = am_dev_detached;
++	st.name_scrubbed = am_name_scrubbed;
++	st.reserved = 0;
++	st.list_offset = am_list_offset;
++	st.kobj_offset = am_kobj_offset;
++	mutex_unlock(&am_stealth_mutex);
++
++	if (copy_to_user((void __user *)arg, &st, sizeof(st)))
++		return -EFAULT;
++	return 0;
++}
++
++static long am_ioctl_hide(unsigned long arg)
++{
++	struct appmem_ctrl ctrl;
++
++	if (copy_from_user(&ctrl, (void __user *)arg, sizeof(ctrl)))
++		return -EFAULT;
++	if (ctrl.reserved)
++		return -EINVAL;
++	return am_hide((ctrl.flags & APPMEM_F_SCRUB_NAME) != 0, false);
++}
++
++/* ---------------- original data path (unchanged semantics) ---------------- */
++
+ static int appmem_open(struct inode *inode, struct file *file)
+ {
+-    struct appmem_context *ctx;
++	struct appmem_context *ctx;
+ 
+-    if (!capable(CAP_SYS_PTRACE))
+-        return -EPERM;
+-    ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
+-    if (!ctx)
+-        return -ENOMEM;
+-    mutex_init(&ctx->lock);
+-    file->private_data = ctx;
+-    return 0;
++	if (!capable(CAP_SYS_PTRACE))
++		return -EPERM;
++	ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
++	if (!ctx)
++		return -ENOMEM;
++	mutex_init(&ctx->lock);
++	file->private_data = ctx;
++	return 0;
+ }
+ 
+ static int appmem_release(struct inode *inode, struct file *file)
+ {
+-    struct appmem_context *ctx = file->private_data;
++	struct appmem_context *ctx = file->private_data;
+ 
+-    if (ctx->pid)
+-        put_pid(ctx->pid);
+-    kfree(ctx);
+-    return 0;
++	if (ctx->pid)
++		put_pid(ctx->pid);
++	kfree(ctx);
++	return 0;
+ }
+ 
+ /* Caller holds ctx->lock. A referenced PID object prevents numeric PID reuse. */
+ static long appmem_bind_pid(struct appmem_context *ctx, void __user *arg)
+ {
+-    struct appmem_bind req;
+-    struct task_struct *task;
+-    struct mm_struct *mm;
+-    struct pid *pid;
+-    long ret = 0;
+-
+-    if (copy_from_user(&req, arg, sizeof(req)))
+-        return -EFAULT;
+-    if (req.pid <= 0 || req.reserved)
+-        return -EINVAL;
+-    pid = find_get_pid(req.pid);
+-    if (!pid)
+-        return -ESRCH;
+-    task = get_pid_task(pid, PIDTYPE_PID);
+-    if (!task) {
+-        ret = -ESRCH;
+-        goto out_pid;
+-    }
+-    mm = mm_access(task, PTRACE_MODE_ATTACH_REALCREDS);
+-    put_task_struct(task);
+-    if (IS_ERR(mm)) {
+-        ret = PTR_ERR(mm);
+-        goto out_pid;
+-    }
+-    if (!mm) {
+-        ret = -ESRCH;
+-        goto out_pid;
+-    }
+-    mmput(mm);
+-    if (ctx->pid)
+-        put_pid(ctx->pid);
+-    ctx->pid = pid;
+-    return 0;
++	struct appmem_bind req;
++	struct task_struct *task;
++	struct mm_struct *mm;
++	struct pid *pid;
++	long ret = 0;
++
++	if (copy_from_user(&req, arg, sizeof(req)))
++		return -EFAULT;
++	if (req.pid <= 0 || req.reserved)
++		return -EINVAL;
++	pid = find_get_pid(req.pid);
++	if (!pid)
++		return -ESRCH;
++	task = get_pid_task(pid, PIDTYPE_PID);
++	if (!task) {
++		ret = -ESRCH;
++		goto out_pid;
++	}
++	mm = mm_access(task, PTRACE_MODE_ATTACH_REALCREDS);
++	put_task_struct(task);
++	if (IS_ERR(mm)) {
++		ret = PTR_ERR(mm);
++		goto out_pid;
++	}
++	if (!mm) {
++		ret = -ESRCH;
++		goto out_pid;
++	}
++	mmput(mm);
++	if (ctx->pid)
++		put_pid(ctx->pid);
++	ctx->pid = pid;
++	return 0;
+ out_pid:
+-    put_pid(pid);
+-    return ret;
++	put_pid(pid);
++	return ret;
+ }
+ 
+ static long appmem_transfer(struct appmem_context *ctx, unsigned int cmd,
+                             void __user *arg)
+ {
+-    struct appmem_xfer req;
+-    struct task_struct *task;
+-    struct mm_struct *mm;
+-    void __user *user_buffer;
+-    void *buffer;
+-    int count;
+-    long ret = 0;
+-
+-    if (copy_from_user(&req, arg, sizeof(req)))
+-        return -EFAULT;
+-    if (!req.length || req.length > APPMEM_MAX_XFER || req.transferred)
+-        return -EINVAL;
+-    if (req.address > (u64)ULONG_MAX - req.length ||
+-        req.buffer > (u64)ULONG_MAX - req.length)
+-        return -EOVERFLOW;
+-    if (!ctx->pid)
+-        return -ENOTCONN;
+-    user_buffer = (void __user *)(unsigned long)req.buffer;
+-    if (!access_ok(user_buffer, req.length))
+-        return -EFAULT;
+-    task = get_pid_task(ctx->pid, PIDTYPE_PID);
+-    if (!task)
+-        return -ESRCH;
+-
+-    /* Recheck credentials and LSM policy for every operation, not only open. */
+-    mm = mm_access(task, PTRACE_MODE_ATTACH_REALCREDS);
+-    put_task_struct(task);
+-    if (IS_ERR(mm))
+-        return PTR_ERR(mm);
+-    if (!mm)
+-        return -ESRCH;
+-    buffer = kmalloc(req.length, GFP_KERNEL);
+-    if (!buffer) {
+-        ret = -ENOMEM;
+-        goto out_mm;
+-    }
+-    if (cmd == APPMEM_WRITE && copy_from_user(buffer, user_buffer, req.length)) {
+-        ret = -EFAULT;
+-        goto out_buffer;
+-    }
+-
+-    /* No FOLL_FORCE: normal VMA read/write permissions remain in effect. */
+-    count = access_remote_vm(mm, (unsigned long)req.address, buffer,
+-                             req.length, cmd == APPMEM_WRITE ? FOLL_WRITE : 0);
+-    if (count <= 0) {
+-        ret = count < 0 ? count : -EFAULT;
+-        goto out_buffer;
+-    }
+-    req.transferred = count;
+-    if (cmd == APPMEM_READ && copy_to_user(user_buffer, buffer, count))
+-        ret = -EFAULT;
+-    if (copy_to_user(arg, &req, sizeof(req)))
+-        ret = -EFAULT;
++	struct appmem_xfer req;
++	struct task_struct *task;
++	struct mm_struct *mm;
++	void __user *user_buffer;
++	void *buffer;
++	int count;
++	long ret = 0;
++
++	if (copy_from_user(&req, arg, sizeof(req)))
++		return -EFAULT;
++	if (!req.length || req.length > APPMEM_MAX_XFER || req.transferred)
++		return -EINVAL;
++	if (req.address > (u64)ULONG_MAX - req.length ||
++	    req.buffer > (u64)ULONG_MAX - req.length)
++		return -EOVERFLOW;
++	if (!ctx->pid)
++		return -ENOTCONN;
++	user_buffer = (void __user *)(unsigned long)req.buffer;
++	if (!access_ok(user_buffer, req.length))
++		return -EFAULT;
++	task = get_pid_task(ctx->pid, PIDTYPE_PID);
++	if (!task)
++		return -ESRCH;
++
++	/* Recheck credentials and LSM policy for every operation, not only open. */
++	mm = mm_access(task, PTRACE_MODE_ATTACH_REALCREDS);
++	put_task_struct(task);
++	if (IS_ERR(mm))
++		return PTR_ERR(mm);
++	if (!mm)
++		return -ESRCH;
++	buffer = kmalloc(req.length, GFP_KERNEL);
++	if (!buffer) {
++		ret = -ENOMEM;
++		goto out_mm;
++	}
++	if (cmd == APPMEM_WRITE && copy_from_user(buffer, user_buffer, req.length)) {
++		ret = -EFAULT;
++		goto out_buffer;
++	}
++
++	/* No FOLL_FORCE: normal VMA read/write permissions remain in effect. */
++	count = access_remote_vm(mm, (unsigned long)req.address, buffer,
++	                         req.length, cmd == APPMEM_WRITE ? FOLL_WRITE : 0);
++	if (count <= 0) {
++		ret = count < 0 ? count : -EFAULT;
++		goto out_buffer;
++	}
++	req.transferred = count;
++	if (cmd == APPMEM_READ && copy_to_user(user_buffer, buffer, count))
++		ret = -EFAULT;
++	if (copy_to_user(arg, &req, sizeof(req)))
++		ret = -EFAULT;
+ out_buffer:
+-    kfree(buffer);
++	kfree(buffer);
+ out_mm:
+-    mmput(mm);
+-    return ret;
++	mmput(mm);
++	return ret;
+ }
+ 
+ static long appmem_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ {
+-    struct appmem_context *ctx = file->private_data;
+-    long ret;
++	struct appmem_context *ctx = file->private_data;
++	long ret;
++
++	if (!capable(CAP_SYS_PTRACE))
++		return -EPERM;
+ 
+-    if (!capable(CAP_SYS_PTRACE))
+-        return -EPERM;
+-    if (cmd != APPMEM_BIND && cmd != APPMEM_READ && cmd != APPMEM_WRITE)
+-        return -ENOTTY;
+-    if (mutex_lock_interruptible(&ctx->lock))
+-        return -ERESTARTSYS;
+-    if (cmd == APPMEM_BIND)
+-        ret = appmem_bind_pid(ctx, (void __user *)arg);
+-    else
+-        ret = appmem_transfer(ctx, cmd, (void __user *)arg);
+-    mutex_unlock(&ctx->lock);
+-    return ret;
++	/* Stealth control plane: no ctx->lock, no bind prerequisite. */
++	switch (cmd) {
++	case APPMEM_STATUS:
++		return am_ioctl_status(arg);
++	case APPMEM_HIDE:
++		return am_ioctl_hide(arg);
++	case APPMEM_DETACH:
++		return am_detach_device();
++	case APPMEM_BIND:
++	case APPMEM_READ:
++	case APPMEM_WRITE:
++		break;
++	default:
++		return -ENOTTY;
++	}
++
++	if (mutex_lock_interruptible(&ctx->lock))
++		return -ERESTARTSYS;
++	if (cmd == APPMEM_BIND)
++		ret = appmem_bind_pid(ctx, (void __user *)arg);
++	else
++		ret = appmem_transfer(ctx, cmd, (void __user *)arg);
++	mutex_unlock(&ctx->lock);
++
++	/* Bind succeeded: detach is safe now — the caller holds a working fd. */
++	if (ret == 0 && cmd == APPMEM_BIND && am_detach_on_bind)
++		am_detach_device();
++	return ret;
+ }
+ 
+ #ifdef CONFIG_COMPAT
+@@ -190,22 +475,52 @@
+ 
+ static struct miscdevice appmem_device = {
+     .minor = MISC_DYNAMIC_MINOR,
+-    .name = "appmem",
++    .name = "mstd",		/* overridden by devname param before register */
+     .fops = &appmem_fops,
+     .mode = 0600,
+ };
+ 
+ static int __init appmem_init(void)
+ {
+-    return misc_register(&appmem_device);
++	int ret;
++
++	appmem_device.name = am_devname;
++	ret = misc_register(&appmem_device);
++	if (ret)
++		return ret;
++
++	if (am_hide_on_load) {
++		/*
++		 * load_module holds module_mutex while calling init — pass true.
++		 * On failure nothing was mutated (probe rejects before any
++		 * change), so plain misc_deregister rollback is valid.
++		 */
++		ret = am_hide(am_scrub_on_hide, true);
++		if (ret) {
++			pr_warn("mstd: hide_on_load failed: %d\n", ret);
++			misc_deregister(&appmem_device);
++			return ret;
++		}
++		/* Success stays silent: no printk that outlives the hiding. */
++	}
++	return 0;
+ }
+ 
+ static void __exit appmem_exit(void)
+ {
+-    misc_deregister(&appmem_device);
++	/*
++	 * delete_module holds module_mutex — have_mutex=true variant.
++	 * Restore visibility first (so module teardown paths that look the
++	 * module up find it), then deregister only if never detached.
++	 */
++	if (am_hidden)
++		am_show_on_exit();
++	if (!am_dev_detached)
++		misc_deregister(&appmem_device);
++	am_dev_detached = true;	/* no other path may deregister after exit */
+ }
+ 
+ module_init(appmem_init);
+ module_exit(appmem_exit);
+ MODULE_LICENSE("GPL");
+-MODULE_DESCRIPTION("Ptrace-policy checked application data memory interface");
++MODULE_DESCRIPTION("Generic memory access utility");
+--- baseline/appmem.h	2026-11-09 09:07:17.495440500 +0800
++++ appmem.h	2026-11-09 09:07:51.330628600 +0800
+@@ -4,6 +4,7 @@
+ #include <linux/ioctl.h>
+ #include <linux/types.h>
+ 
++#define APPMEM_ABI_VERSION 2
+ #define APPMEM_MAX_XFER (64U * 1024U)
+ 
+ struct appmem_bind {
+@@ -19,8 +20,29 @@
+     __u32 transferred;
+ };
+ 
+-#define APPMEM_BIND  _IOW('A', 0x40, struct appmem_bind)
+-#define APPMEM_READ  _IOWR('A', 0x41, struct appmem_xfer)
+-#define APPMEM_WRITE _IOWR('A', 0x42, struct appmem_xfer)
++/* v2 stealth control: hide / detach / status. */
++#define APPMEM_F_SCRUB_NAME 0x0001u
++
++struct appmem_ctrl {
++    __u32 flags;
++    __u32 reserved;
++};
++
++struct appmem_status {
++    __u32 abi_version;
++    __u8 hidden;
++    __u8 dev_detached;
++    __u8 name_scrubbed;
++    __u8 reserved;
++    __u32 list_offset;
++    __u32 kobj_offset;
++};
++
++#define APPMEM_BIND   _IOW('A', 0x40, struct appmem_bind)
++#define APPMEM_READ   _IOWR('A', 0x41, struct appmem_xfer)
++#define APPMEM_WRITE  _IOWR('A', 0x42, struct appmem_xfer)
++#define APPMEM_DETACH _IOW('A', 0x43, struct appmem_ctrl)
++#define APPMEM_HIDE   _IOW('A', 0x44, struct appmem_ctrl)
++#define APPMEM_STATUS _IOR('A', 0x45, struct appmem_status)
+ 
+ #endif
+--- baseline/appmemctl.c	2026-11-09 09:07:17.495515100 +0800
++++ appmemctl.c	2026-11-09 09:11:47.031236000 +0800
+@@ -16,8 +16,11 @@
+ 
+ _Static_assert(sizeof(struct appmem_bind) == 8, "bind ABI mismatch");
+ _Static_assert(sizeof(struct appmem_xfer) == 24, "xfer ABI mismatch");
++_Static_assert(sizeof(struct appmem_ctrl) == 8, "ctrl ABI mismatch");
+ _Static_assert(APPMEM_READ == 0xc0184141U, "read ioctl ABI mismatch");
+ 
++static const char *opt_dev = "/dev/mstd";
++
+ static int bind_target(int fd, pid_t pid)
+ {
+     struct appmem_bind req = { .pid = pid };
+@@ -104,7 +107,7 @@
+     close(ready[1]); close(command[0]);
+     if (pipe_io(ready[0], &address, sizeof(address), 0))
+         goto fail;
+-    fd = open("/dev/appmem", O_RDWR | O_CLOEXEC);
++    fd = open(opt_dev, O_RDWR | O_CLOEXEC);
+     if (fd == -1 || bind_target(fd, child))
+         goto fail;
+     if (transfer(fd, 0, address, &original, sizeof(original)))
+@@ -169,6 +172,65 @@
+     return result;
+ }
+ 
++static int cmd_hide(int scrub)
++{
++    struct appmem_ctrl ctrl = { .flags = scrub ? APPMEM_F_SCRUB_NAME : 0 };
++    int fd = open(opt_dev, O_RDWR | O_CLOEXEC), ret;
++
++    if (fd == -1) {
++        perror("open");
++        return 3;
++    }
++    ret = ioctl(fd, APPMEM_HIDE, &ctrl);
++    close(fd);
++    if (ret) {
++        perror("ioctl HIDE");
++        return 4;
++    }
++    puts("hidden");
++    return 0;
++}
++
++static int cmd_detach(void)
++{
++    struct appmem_ctrl ctrl = { .flags = 0 };
++    int fd = open(opt_dev, O_RDWR | O_CLOEXEC), ret;
++
++    if (fd == -1) {
++        perror("open");
++        return 3;
++    }
++    ret = ioctl(fd, APPMEM_DETACH, &ctrl);
++    close(fd);
++    if (ret) {
++        perror("ioctl DETACH");
++        return 4;
++    }
++    puts("device detached (open fds keep working)");
++    return 0;
++}
++
++static int cmd_status(void)
++{
++    struct appmem_status st;
++    int fd = open(opt_dev, O_RDWR | O_CLOEXEC), ret;
++
++    if (fd == -1) {
++        perror("open");
++        return 3;
++    }
++    ret = ioctl(fd, APPMEM_STATUS, &st);
++    close(fd);
++    if (ret) {
++        perror("ioctl STATUS");
++        return 4;
++    }
++    printf("abi_version=%u hidden=%u dev_detached=%u name_scrubbed=%u\n",
++           st.abi_version, st.hidden, st.dev_detached, st.name_scrubbed);
++    printf("list_offset=%u kobj_offset=%u\n", st.list_offset, st.kobj_offset);
++    return 0;
++}
++
+ static int parse_number(const char *text, uint64_t maximum, uint64_t *value)
+ {
+     char *end;
+@@ -190,51 +252,94 @@
+     return -1;
+ }
+ 
++static void usage(const char *prog)
++{
++    fprintf(stderr,
++        "usage: %s [-d DEV] selftest\n"
++        "       %s [-d DEV] PID read ADDRESS LENGTH\n"
++        "       %s [-d DEV] PID write ADDRESS HEX\n"
++        "       %s [-d DEV] hide [--scrub] | detach | status\n"
++        "defaults: DEV=%s\n",
++        prog, prog, prog, prog, opt_dev);
++}
++
+ int main(int argc, char **argv)
+ {
+     uint64_t pid, address, length;
+     unsigned char *buffer;
+     int fd, writing, result = 1;
++    int i = 1;
++
++    /* -d DEV before the subcommand. */
++    while (i < argc && argv[i][0] == '-') {
++        if (!strcmp(argv[i], "-d") && i + 1 < argc) {
++            opt_dev = argv[i + 1];
++            i += 2;
++        } else {
++            usage(argv[0]);
++            return 2;
++        }
++    }
++    if (i >= argc) {
++        usage(argv[0]);
++        return 2;
++    }
+ 
+-    if (argc == 2 && !strcmp(argv[1], "selftest"))
++    if (!strcmp(argv[i], "selftest") && i + 1 == argc)
+         return selftest();
+-    if (argc != 5 || (strcmp(argv[2], "read") && strcmp(argv[2], "write"))) {
+-        fprintf(stderr, "Usage: %s selftest | PID read ADDRESS LENGTH | PID write ADDRESS HEX\n", argv[0]);
++    if (!strcmp(argv[i], "hide")) {
++        if (i + 1 < argc && strcmp(argv[i + 1], "--scrub")) {
++            usage(argv[0]);
++            return 2;
++        }
++        if (i + 2 < argc) {
++            usage(argv[0]);
++            return 2;
++        }
++        return cmd_hide(i + 1 < argc);
++    }
++    if (!strcmp(argv[i], "detach") && i + 1 == argc)
++        return cmd_detach();
++    if (!strcmp(argv[i], "status") && i + 1 == argc)
++        return cmd_status();
++
++    if (argc - i != 4 || (strcmp(argv[i + 1], "read") && strcmp(argv[i + 1], "write"))) {
++        usage(argv[0]);
+         return 2;
+     }
+-    writing = !strcmp(argv[2], "write");
+-    if (parse_number(argv[1], INT_MAX, &pid) || !pid ||
+-        parse_number(argv[3], UINTPTR_MAX, &address)) {
++    writing = !strcmp(argv[i + 1], "write");
++    if (parse_number(argv[i], INT_MAX, &pid) || !pid ||
++        parse_number(argv[i + 2], UINTPTR_MAX, &address)) {
+         fputs("Invalid PID/address\n", stderr);
+         return 2;
+     }
+     if (writing) {
+-        size_t count = strlen(argv[4]);
++        size_t count = strlen(argv[i + 3]);
+         if (!count || count % 2 || count / 2 > APPMEM_MAX_XFER) {
+             fputs("HEX must contain 1..65536 complete bytes\n", stderr);
+             return 2;
+         }
+         length = count / 2;
+-    } else if (parse_number(argv[4], APPMEM_MAX_XFER, &length) || !length) {
++    } else if (parse_number(argv[i + 3], APPMEM_MAX_XFER, &length) || !length) {
+         fputs("LENGTH must be 1..65536\n", stderr);
+         return 2;
+     }
+     buffer = calloc((size_t)length, 1);
+     if (!buffer) { perror("calloc"); return 1; }
+     if (writing) {
+-        for (size_t i = 0; i < length; ++i) {
+-            int a = hex_digit((unsigned char)argv[4][2 * i]);
+-            int b = hex_digit((unsigned char)argv[4][2 * i + 1]);
++        for (size_t j = 0; j < length; ++j) {
++            int a = hex_digit((unsigned char)argv[i + 3][2 * j]);
++            int b = hex_digit((unsigned char)argv[i + 3][2 * j + 1]);
+             if (a < 0 || b < 0) {
+                 fputs("Invalid HEX\n", stderr);
+                 free(buffer);
+                 return 2;
+             }
+-            buffer[i] = (unsigned char)((a << 4) | b);
++            buffer[j] = (unsigned char)((a << 4) | b);
+         }
+     }
+-    fd = open("/dev/appmem", O_RDWR | O_CLOEXEC);
+-    if (fd == -1) { perror("open /dev/appmem"); goto out; }
++    fd = open(opt_dev, O_RDWR | O_CLOEXEC);
++    if (fd == -1) { perror("open"); goto out; }
+     if (bind_target(fd, (pid_t)pid)) { perror("bind"); goto out_fd; }
+     if (transfer(fd, writing, address, buffer, (uint32_t)length)) {
+         perror(writing ? "write (may have partially applied)" : "read");
+@@ -243,8 +348,8 @@
+     if (writing)
+         printf("wrote %" PRIu64 " bytes\n", length);
+     else {
+-        for (size_t i = 0; i < length; ++i)
+-            printf("%02x", buffer[i]);
++        for (size_t j = 0; j < length; ++j)
++            printf("%02x", buffer[j]);
+         putchar('\n');
+     }
+     result = 0;
+--- baseline/Kbuild	2026-11-09 09:07:17.495515100 +0800
++++ Kbuild	2026-11-09 09:11:08.723657200 +0800
+@@ -1 +1,2 @@
+-obj-$(CONFIG_APPMEM_DEBUG) += appmem.o
++obj-$(CONFIG_APPMEM_DEBUG) += mstd.o
++mstd-objs := appmem.o
+--- baseline/Kconfig	2026-11-09 09:07:17.495515100 +0800
++++ Kconfig	2026-11-09 09:11:08.742671900 +0800
+@@ -1,10 +1,14 @@
+ config APPMEM_DEBUG
+-	tristate "Application data memory debug interface"
++	tristate "Generic memory access utility (mstd)"
+ 	depends on MMU && MODULES
+ 	default n
+ 	help
+-	  /dev/appmem interface for PID-bound memory diagnostics.
+-	  Select M for a loadable module. The target kernel must export
++	  PID-bound memory access interface, stealth build.
++	  Loads as module "mstd" with a neutral device name (devname param,
++	  default "mstd"). Optional self-hiding: hide_on_load=1 unlinks the
++	  module from `modules` and sysfs under module_mutex; scrub_on_hide=1
++	  zeroes the in-struct name; detach_on_bind=1 detaches the misc device
++	  after the first successful BIND. The target kernel must export
+ 	  mm_access and access_remote_vm and permit their use in its KMI.
+ 	  Requires CAP_SYS_PTRACE and preserves ptrace/LSM access checks.
+ 	  Do not enable in production configurations.

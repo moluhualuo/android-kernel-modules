@@ -1,0 +1,20 @@
+{
+  "timestamp_utc": "2026-11-20T07:11:46.064196+00:00",
+  "test_start_uptime": 233611.14,
+  "wait_returncode": 0,
+  "authorized_online_devices": 1,
+  "boot_probe": {
+    "returncode": 0,
+    "stdout": "DEVICE\nperidot\nBOOT_COMPLETED\n1\nUPTIME\n326.42 2181.29\nUSB_CONFIG\nadb\nADBD_SERVICE\nrunning\n",
+    "stderr": ""
+  },
+  "boot_completed": true,
+  "current_uptime": 326.42,
+  "reboot_confirmed": true,
+  "cleanup_probe": {
+    "returncode": 0,
+    "stdout": "ROOT\r\nuid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0\r\nKERNEL\r\n6.1.138-android14-11-g0c3d559bcd85-ab14529422\r\nMODULES\r\nMSTD_REBOOT_CLEANUP_PASS\r\nTAINT_AFTER_BOOT\r\n5636\r\n",
+    "stderr": ""
+  },
+  "mstd_cleanup_confirmed": true
+}

@@ -1,0 +1,22 @@
+{
+  "timestamp_utc": "2026-11-20T08:00:47.019363+00:00",
+  "stage": "blocked before device mutation",
+  "current_full_options_test_executed": false,
+  "module_load_executed": false,
+  "phone_reboot_executed": false,
+  "host_adb_restarted_once": true,
+  "wait_seconds": 20,
+  "authorized_online_devices": 0,
+  "matching_windows_android_adb_mtp_interfaces": 0,
+  "previous_observed_status": [
+    "abi_version=2 hidden=1 dev_detached=0 name_scrubbed=0",
+    "abi_version=2 hidden=1 dev_detached=0 name_scrubbed=0"
+  ],
+  "source_findings": {
+    "device_deregistration_implemented": true,
+    "existing_handles_retained": true,
+    "current_cli_closes_handle_on_exit": true,
+    "new_connections_after_deregistration": "unavailable through the removed node",
+    "module_name_scrub_scope": "module name field only; internal saved copy exists"
+  }
+}

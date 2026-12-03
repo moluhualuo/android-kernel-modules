@@ -1,0 +1,1 @@
+# synthetic kernel build fixture

@@ -1,0 +1,59 @@
+VERIFICATION â€” modhide v2 (module_mutex + detach_dev)
+date: 2026-11-09T02:11:39+08:00
+
+== 1. baseline åŽŸå§‹å“ˆå¸Œï¼ˆCopy-first å­˜æ¡£ï¼‰==
+24e7b5c9a9c6a4b8725eec40159af22d8c32fa0b724e1321b2b40ffc07b9111a *modhide.c
+49d2f8606813eb13f0ec1bcee4fa129447fa739b46b84774573f093f5c0dfa40 *modhide.h
+cacdebf2a8455427103bf8423c3b4d9d262d31c0bb098a299f9d9d20a2e6529f *modhidectl.c
+11891b18bf721b7158a943bd97c698b80e41ec9e7bc4d2b2cf84200e3afe9401 *verify_source.py
+1aebd2d3cdb6e362aa76a72908d57440c0287f5ce396224c7c31f55b9c7864fd *REPORT.md
+c5c98dafa55b59f4a1f580969d130c8608cfee1cc27710d0cbf81857466a05fe *Makefile
+
+== 2. ä¿®æ”¹åŽå“ˆå¸Œï¼ˆå½“å‰æ–‡ä»¶ï¼‰==
+ba596280c70719f013606da299d26edaf15e3b03d88bfbd15cd3d7bffbd43cac *modhide.h
+9adde3bd57de2474758f9aee1fff0553e7939178d45566ca4c9483e809699083 *modhide.c
+22780f2718e8474780e6fab8c69bdffde18f32049bf5c5dc8bb422c04323cee1 *modhidectl.c
+2d27838481c4e5cfafd9115de23845aaa11accc317039d622efbc3a09be10f10 *verify_source.py
+d724873c9c9b55d7f0abe4283921e3524e32c83eb83a14f77789675bb50dff7c *REPORT.md
+c5c98dafa55b59f4a1f580969d130c8608cfee1cc27710d0cbf81857466a05fe *Makefile
+3cd9a2e9a33962baa19ec0be44ed4e3c33bfa4331848c085b44218cc99279c30 *Kbuild
+655f035128bd71c1b3787550867029dc272828bd2471c107f22a59c97e866814 *hide_probe.sh
+
+== 3. å¥‘çº¦æ£€æŸ¥ python verify_source.py . ==
+PASS  modhide.c      ²»µ÷ÓÃ kallsyms_lookup_name£¨5.7 ÆðÎ´µ¼³ö£©
+PASS  modhide.c      ²»ÒýÓÃ static ·ûºÅ module_kset
+PASS  modhide.c      ½öÍ¨¹ý THIS_MODULE ¶¨Î»×ÔÉí list
+PASS  modhide.c      list Æ«ÒÆÓÐÇ°ºóÁÚ¾Ó×ÔÐ£Ñé
+PASS  modhide.c      kobject ÅÐ¶¨ÒªÇó kset ÃûÎª module
+PASS  modhide.c      sysfs ²àÊ¹ÓÃ kobject_del Õª³ý
+PASS  modhide.c      »Ö¸´²àÊ¹ÓÃ kobject_add ÇÒ¸¸½ÚµãÀ´×Ô±£´æÖµ
+PASS  modhide.c      »Ö¸´Ç°Ð£ÑéÁÚ¾Ó¹ØÏµ£¬¾Ü¾øÆÆ»µÁ´±í
+PASS  modhide.c      ioctl ¼ì²é CAP_SYS_MODULE »ò CAP_SYS_ADMIN
+PASS  modhide.c      kobject_del Ç°±£´æ parent£¨»á±»ÇåÁã£©
+PASS  modhide.c      misc_register / misc_deregister ³É¶Ô
+PASS  modhide.c      GPL Ðí¿ÉÖ¤£¨copy Àà GPL-only ·ûºÅÓë taint ÓïÒå£©
+PASS  modhide.h      UAPI ÓÐ ABI °æ±¾³£Á¿£¨v2£ºdetach_dev ÓïÒå£©
+PASS  modhide.h      UAPI ÈýÂ· ioctl ±àºÅÆë±¸
+PASS  modhide.h      UAPI detach Æì±ê´æÔÚ
+PASS  modhidectl.c   ÓÃ»§Ì¬¸´ÓÃÍ¬Ò» UAPI Í·
+PASS  modhidectl.c   ÓÃ»§Ì¬²»ÖØ¸´¶¨Òå ioctl ºÅ
+PASS  modhide.c      modules Á´±íÐ´ÈëÔËÐÐÔÚ module_mutex ÁÙ½çÇøÄÚ
+PASS  modhide.c      init/exit »Øµ÷×ßÒÑ³ÖËø±äÌå£¨load_module/delete_module ³ÖËøµ÷»Øµ÷£©
+PASS  modhide.c      ioctl Â·¾¶×ß×ÔÐÐÈ¡Ëø±äÌå£¨have_module_mutex=false£©
+PASS  modhide.c      detach ºó show ÓÃ misc_register ÖØ½¨Éè±¸
+PASS  modhide.c      exit ·ÀÖ¹¶ÔÒÑ detach Éè±¸¶þ´Î deregister£¨misc_list UAF£©
+PASS  modhide.c      ioctl ´®ÐÐ»¯Ëø´æÔÚ
+
+OK: 23 ÏîÔ´ÂëÆõÔ¼Í¨¹ý
+exit=0
+
+== 4. diff ç»Ÿè®¡ï¼ˆbaseline -> v2ï¼‰==
+129
+
+== 5. æœªæ‰§è¡Œé¡¹ï¼ˆNOT RUNï¼‰==
+- äº¤å‰ç¼–è¯‘ modhide.ko / modhidectlï¼šæœ¬æœºæ—  gcc/clang/makeï¼ˆå®žæµ‹ absentï¼‰
+- çœŸæœºåŠ è½½ä¸Žå‰åŽå¯è§æ€§å¯¹æ¯”ï¼šæ—  ADB å°±ç»ªè®¾å¤‡
+  ä¸‹ä¸€æ­¥ï¼šmake modules KDIR=<å†…æ ¸è¾“å‡ºç›®å½•> && make tool TOOL_CC=aarch64-linux-gnu-gcc
+
+== 6. å›žæ»š ==
+bash ROLLBACK-v2.sh   # ä»Ž baseline/ æ¢å¤ v1 å…¨éƒ¨æ–‡ä»¶å¹¶æ ¡éªŒå“ˆå¸Œ

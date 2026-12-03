@@ -1,0 +1,637 @@
+--- /dev/null
++++ b/appmem.h
+@@ -0,0 +1,26 @@
++#ifndef APPMEM_UAPI_H
++#define APPMEM_UAPI_H
++
++#include <linux/ioctl.h>
++#include <linux/types.h>
++
++#define APPMEM_MAX_XFER (64U * 1024U)
++
++struct appmem_bind {
++    __s32 pid;
++    __u32 reserved;
++};
++
++/* Explicit alignment keeps the ioctl ABI identical on ARM32 and ARM64. */
++struct appmem_xfer {
++    __aligned_u64 address;
++    __aligned_u64 buffer;
++    __u32 length;
++    __u32 transferred;
++};
++
++#define APPMEM_BIND  _IOW('A', 0x40, struct appmem_bind)
++#define APPMEM_READ  _IOWR('A', 0x41, struct appmem_xfer)
++#define APPMEM_WRITE _IOWR('A', 0x42, struct appmem_xfer)
++
++#endif
+--- /dev/null
++++ b/appmem.c
+@@ -0,0 +1,204 @@
++// SPDX-License-Identifier: GPL-2.0
++#include <linux/capability.h>
++#include <linux/compat.h>
++#include <linux/err.h>
++#include <linux/fs.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/miscdevice.h>
++#include <linux/mm.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/pid.h>
++#include <linux/ptrace.h>
++#include <linux/sched/mm.h>
++#include <linux/sched/task.h>
++#include <linux/slab.h>
++#include <linux/uaccess.h>
++#include "appmem.h"
++
++struct appmem_context {
++    struct mutex lock;
++    struct pid *pid;
++};
++
++static int appmem_open(struct inode *inode, struct file *file)
++{
++    struct appmem_context *ctx;
++
++    if (!capable(CAP_SYS_PTRACE))
++        return -EPERM;
++    ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
++    if (!ctx)
++        return -ENOMEM;
++    mutex_init(&ctx->lock);
++    file->private_data = ctx;
++    return 0;
++}
++
++static int appmem_release(struct inode *inode, struct file *file)
++{
++    struct appmem_context *ctx = file->private_data;
++
++    if (ctx->pid)
++        put_pid(ctx->pid);
++    kfree(ctx);
++    return 0;
++}
++
++/* Caller holds ctx->lock. A referenced PID object prevents numeric PID reuse. */
++static long appmem_bind_pid(struct appmem_context *ctx, void __user *arg)
++{
++    struct appmem_bind req;
++    struct task_struct *task;
++    struct mm_struct *mm;
++    struct pid *pid;
++    long ret = 0;
++
++    if (copy_from_user(&req, arg, sizeof(req)))
++        return -EFAULT;
++    if (req.pid <= 0 || req.reserved)
++        return -EINVAL;
++    pid = find_get_pid(req.pid);
++    if (!pid)
++        return -ESRCH;
++    task = get_pid_task(pid, PIDTYPE_PID);
++    if (!task) {
++        ret = -ESRCH;
++        goto out_pid;
++    }
++    mm = mm_access(task, PTRACE_MODE_ATTACH_REALCREDS);
++    put_task_struct(task);
++    if (IS_ERR(mm)) {
++        ret = PTR_ERR(mm);
++        goto out_pid;
++    }
++    if (!mm) {
++        ret = -ESRCH;
++        goto out_pid;
++    }
++    mmput(mm);
++    if (ctx->pid)
++        put_pid(ctx->pid);
++    ctx->pid = pid;
++    return 0;
++out_pid:
++    put_pid(pid);
++    return ret;
++}
++
++static long appmem_transfer(struct appmem_context *ctx, unsigned int cmd,
++                            void __user *arg)
++{
++    struct appmem_xfer req;
++    struct task_struct *task;
++    struct mm_struct *mm;
++    void __user *user_buffer;
++    void *buffer;
++    int count;
++    long ret = 0;
++
++    if (copy_from_user(&req, arg, sizeof(req)))
++        return -EFAULT;
++    if (!req.length || req.length > APPMEM_MAX_XFER || req.transferred)
++        return -EINVAL;
++    if (req.address > (u64)ULONG_MAX - req.length ||
++        req.buffer > (u64)ULONG_MAX - req.length)
++        return -EOVERFLOW;
++    if (!ctx->pid)
++        return -ENOTCONN;
++    user_buffer = (void __user *)(unsigned long)req.buffer;
++    if (!access_ok(user_buffer, req.length))
++        return -EFAULT;
++    task = get_pid_task(ctx->pid, PIDTYPE_PID);
++    if (!task)
++        return -ESRCH;
++
++    /* Recheck credentials and LSM policy for every operation, not only open. */
++    mm = mm_access(task, PTRACE_MODE_ATTACH_REALCREDS);
++    put_task_struct(task);
++    if (IS_ERR(mm))
++        return PTR_ERR(mm);
++    if (!mm)
++        return -ESRCH;
++    buffer = kmalloc(req.length, GFP_KERNEL);
++    if (!buffer) {
++        ret = -ENOMEM;
++        goto out_mm;
++    }
++    if (cmd == APPMEM_WRITE && copy_from_user(buffer, user_buffer, req.length)) {
++        ret = -EFAULT;
++        goto out_buffer;
++    }
++
++    /* No FOLL_FORCE: normal VMA read/write permissions remain in effect. */
++    count = access_remote_vm(mm, (unsigned long)req.address, buffer,
++                             req.length, cmd == APPMEM_WRITE ? FOLL_WRITE : 0);
++    if (count <= 0) {
++        ret = count < 0 ? count : -EFAULT;
++        goto out_buffer;
++    }
++    req.transferred = count;
++    if (cmd == APPMEM_READ && copy_to_user(user_buffer, buffer, count))
++        ret = -EFAULT;
++    if (copy_to_user(arg, &req, sizeof(req)))
++        ret = -EFAULT;
++out_buffer:
++    kfree(buffer);
++out_mm:
++    mmput(mm);
++    return ret;
++}
++
++static long appmem_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++    struct appmem_context *ctx = file->private_data;
++    long ret;
++
++    if (!capable(CAP_SYS_PTRACE))
++        return -EPERM;
++    if (cmd != APPMEM_BIND && cmd != APPMEM_READ && cmd != APPMEM_WRITE)
++        return -ENOTTY;
++    if (mutex_lock_interruptible(&ctx->lock))
++        return -ERESTARTSYS;
++    if (cmd == APPMEM_BIND)
++        ret = appmem_bind_pid(ctx, (void __user *)arg);
++    else
++        ret = appmem_transfer(ctx, cmd, (void __user *)arg);
++    mutex_unlock(&ctx->lock);
++    return ret;
++}
++
++#ifdef CONFIG_COMPAT
++static long appmem_compat_ioctl(struct file *file, unsigned int cmd,
++                                unsigned long arg)
++{
++    return appmem_ioctl(file, cmd, (unsigned long)compat_ptr(arg));
++}
++#endif
++
++static const struct file_operations appmem_fops = {
++    .owner = THIS_MODULE,
++    .open = appmem_open,
++    .release = appmem_release,
++    .unlocked_ioctl = appmem_ioctl,
++#ifdef CONFIG_COMPAT
++    .compat_ioctl = appmem_compat_ioctl,
++#endif
++    .llseek = no_llseek,
++};
++
++static struct miscdevice appmem_device = {
++    .minor = MISC_DYNAMIC_MINOR,
++    .name = "appmem",
++    .fops = &appmem_fops,
++    .mode = 0600,
++};
++
++static int __init appmem_init(void)
++{
++    return misc_register(&appmem_device);
++}
++device_initcall(appmem_init);
++MODULE_LICENSE("GPL");
++MODULE_DESCRIPTION("Ptrace-policy checked application data memory interface");
+--- /dev/null
++++ b/appmemctl.c
+@@ -0,0 +1,256 @@
++#define _POSIX_C_SOURCE 200809L
++#include <errno.h>
++#include <fcntl.h>
++#include <inttypes.h>
++#include <limits.h>
++#include <signal.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/types.h>
++#include <sys/wait.h>
++#include <unistd.h>
++#include "appmem.h"
++
++_Static_assert(sizeof(struct appmem_bind) == 8, "bind ABI mismatch");
++_Static_assert(sizeof(struct appmem_xfer) == 24, "xfer ABI mismatch");
++_Static_assert(APPMEM_READ == 0xc0184141U, "read ioctl ABI mismatch");
++
++static int bind_target(int fd, pid_t pid)
++{
++    struct appmem_bind req = { .pid = pid };
++    return ioctl(fd, APPMEM_BIND, &req);
++}
++
++static int transfer(int fd, int writing, uint64_t address, void *buffer,
++                    uint32_t length)
++{
++    struct appmem_xfer req = {
++        .address = address, .buffer = (uintptr_t)buffer, .length = length
++    };
++    if (ioctl(fd, writing ? APPMEM_WRITE : APPMEM_READ, &req) == -1)
++        return -1;
++    if (req.transferred != length) {
++        fprintf(stderr, "Short %s: %u/%u bytes; operation is not atomic\n",
++                writing ? "write" : "read", req.transferred, length);
++        errno = EIO;
++        return -1;
++    }
++    return 0;
++}
++
++static int pipe_io(int fd, void *data, size_t length, int writing)
++{
++    unsigned char *p = data;
++    while (length) {
++        ssize_t n = writing ? write(fd, p, length) : read(fd, p, length);
++        if (n < 0 && errno == EINTR)
++            continue;
++        if (n <= 0) {
++            if (!n)
++                errno = EPIPE;
++            return -1;
++        }
++        p += n;
++        length -= (size_t)n;
++    }
++    return 0;
++}
++
++static int selftest(void)
++{
++    int ready[2], command[2], fd = -1, status = 0, result = 1;
++    int saved = 0, dirty = 0;
++    pid_t child;
++    uint64_t address;
++    uint32_t original = 0, observed = 0, changed = 0xaabbccddU;
++    unsigned char byte = 1;
++
++    signal(SIGPIPE, SIG_IGN);
++    if (pipe(ready)) {
++        perror("pipe");
++        return 1;
++    }
++    if (pipe(command)) {
++        perror("pipe");
++        close(ready[0]); close(ready[1]);
++        return 1;
++    }
++    child = fork();
++    if (child == -1) {
++        perror("fork");
++        close(ready[0]); close(ready[1]);
++        close(command[0]); close(command[1]);
++        return 1;
++    }
++    if (!child) {
++        volatile uint32_t value = 0x11223344U;
++        uint64_t remote = (uintptr_t)&value;
++        uint32_t report;
++        close(ready[0]); close(command[1]);
++        if (pipe_io(ready[1], &remote, sizeof(remote), 1))
++            _exit(2);
++        for (int i = 0; i < 2; ++i) {
++            if (pipe_io(command[0], &byte, 1, 0))
++                _exit(2);
++            report = value;
++            if (pipe_io(ready[1], &report, sizeof(report), 1))
++                _exit(2);
++        }
++        _exit(0);
++    }
++    close(ready[1]); close(command[0]);
++    if (pipe_io(ready[0], &address, sizeof(address), 0))
++        goto fail;
++    fd = open("/dev/appmem", O_RDWR | O_CLOEXEC);
++    if (fd == -1 || bind_target(fd, child))
++        goto fail;
++    if (transfer(fd, 0, address, &original, sizeof(original)))
++        goto fail;
++    saved = 1;
++    if (original != 0x11223344U) {
++        errno = EIO;
++        goto fail;
++    }
++    printf("BASELINE: pid=%ld address=0x%" PRIx64 " value=0x%08" PRIx32 "\n",
++           (long)child, address, original);
++    dirty = 1;
++    if (transfer(fd, 1, address, &changed, sizeof(changed)) ||
++        transfer(fd, 0, address, &observed, sizeof(observed)))
++        goto fail;
++    if (observed != changed) {
++        errno = EIO;
++        goto fail;
++    }
++    if (pipe_io(command[1], &byte, 1, 1) ||
++        pipe_io(ready[0], &observed, sizeof(observed), 0))
++        goto fail;
++    if (observed != changed) {
++        errno = EIO;
++        goto fail;
++    }
++    printf("MODIFIED: child observed=0x%08" PRIx32 "\n", observed);
++    if (transfer(fd, 1, address, &original, sizeof(original)))
++        goto fail;
++    dirty = 0;
++    if (transfer(fd, 0, address, &observed, sizeof(observed)))
++        goto fail;
++    if (observed != original) {
++        errno = EIO;
++        goto fail;
++    }
++    if (pipe_io(command[1], &byte, 1, 1) ||
++        pipe_io(ready[0], &observed, sizeof(observed), 0))
++        goto fail;
++    if (observed != original) {
++        errno = EIO;
++        goto fail;
++    }
++    printf("ROLLBACK: child observed=0x%08" PRIx32 "\n", observed);
++    result = 0;
++    goto cleanup;
++fail:
++    perror("selftest");
++cleanup:
++    /* A failed write may already have changed some bytes. Restore even then. */
++    if (saved && dirty && transfer(fd, 1, address, &original, sizeof(original)))
++        perror("ROLLBACK FAILED");
++    if (fd != -1)
++        close(fd);
++    close(command[1]); close(ready[0]);
++    pid_t waited;
++    do { waited = waitpid(child, &status, 0); } while (waited < 0 && errno == EINTR);
++    if (waited < 0 || !WIFEXITED(status) || WEXITSTATUS(status))
++        result = 1;
++    if (!result)
++        puts("PASS: cross-process read/write/restore");
++    return result;
++}
++
++static int parse_number(const char *text, uint64_t maximum, uint64_t *value)
++{
++    char *end;
++    if (!*text || *text == '-' || *text == '+' || *text == ' ' || *text == '\t')
++        return -1;
++    errno = 0;
++    unsigned long long n = strtoull(text, &end, 0);
++    if (errno || *end || n > maximum)
++        return -1;
++    *value = n;
++    return 0;
++}
++
++static int hex_digit(unsigned char c)
++{
++    if (c >= '0' && c <= '9') return c - '0';
++    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
++    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
++    return -1;
++}
++
++int main(int argc, char **argv)
++{
++    uint64_t pid, address, length;
++    unsigned char *buffer;
++    int fd, writing, result = 1;
++
++    if (argc == 2 && !strcmp(argv[1], "selftest"))
++        return selftest();
++    if (argc != 5 || (strcmp(argv[2], "read") && strcmp(argv[2], "write"))) {
++        fprintf(stderr, "Usage: %s selftest | PID read ADDRESS LENGTH | PID write ADDRESS HEX\n", argv[0]);
++        return 2;
++    }
++    writing = !strcmp(argv[2], "write");
++    if (parse_number(argv[1], INT_MAX, &pid) || !pid ||
++        parse_number(argv[3], UINTPTR_MAX, &address)) {
++        fputs("Invalid PID/address\n", stderr);
++        return 2;
++    }
++    if (writing) {
++        size_t count = strlen(argv[4]);
++        if (!count || count % 2 || count / 2 > APPMEM_MAX_XFER) {
++            fputs("HEX must contain 1..65536 complete bytes\n", stderr);
++            return 2;
++        }
++        length = count / 2;
++    } else if (parse_number(argv[4], APPMEM_MAX_XFER, &length) || !length) {
++        fputs("LENGTH must be 1..65536\n", stderr);
++        return 2;
++    }
++    buffer = calloc((size_t)length, 1);
++    if (!buffer) { perror("calloc"); return 1; }
++    if (writing) {
++        for (size_t i = 0; i < length; ++i) {
++            int a = hex_digit((unsigned char)argv[4][2 * i]);
++            int b = hex_digit((unsigned char)argv[4][2 * i + 1]);
++            if (a < 0 || b < 0) {
++                fputs("Invalid HEX\n", stderr);
++                free(buffer);
++                return 2;
++            }
++            buffer[i] = (unsigned char)((a << 4) | b);
++        }
++    }
++    fd = open("/dev/appmem", O_RDWR | O_CLOEXEC);
++    if (fd == -1) { perror("open /dev/appmem"); goto out; }
++    if (bind_target(fd, (pid_t)pid)) { perror("bind"); goto out_fd; }
++    if (transfer(fd, writing, address, buffer, (uint32_t)length)) {
++        perror(writing ? "write (may have partially applied)" : "read");
++        goto out_fd;
++    }
++    if (writing)
++        printf("wrote %" PRIu64 " bytes\n", length);
++    else {
++        for (size_t i = 0; i < length; ++i)
++            printf("%02x", buffer[i]);
++        putchar('\n');
++    }
++    result = 0;
++out_fd:
++    close(fd);
++out:
++    free(buffer);
++    return result;
++}
+--- /dev/null
++++ b/Kconfig
+@@ -0,0 +1,8 @@
++config APPMEM_DEBUG
++	bool "Application data memory debug interface"
++	depends on MMU
++	default n
++	help
++	  Built-in /dev/appmem interface for PID-bound memory diagnostics.
++	  Requires CAP_SYS_PTRACE and preserves ptrace/LSM access checks.
++	  Do not enable in production configurations.
+--- /dev/null
++++ b/Makefile
+@@ -0,0 +1 @@
++obj-$(CONFIG_APPMEM_DEBUG) += appmem.o
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,111 @@
++# Android application memory debug driver
++
++本工程包含内建驱动 `appmem.c`、共享 ioctl ABI `appmem.h`、命令行客户端
++`appmemctl.c`，以及跨进程“读取→修改→回读→恢复→目标进程确认”的 selftest。
++它不是无需适配即可加载的 GKI 模块，也不包含刷机脚本。
++
++## 接口与实现
++
++```
++client → /dev/appmem → APPMEM_BIND(PID) → referenced struct pid
++       → APPMEM_READ/WRITE(VA, buffer, length)
++       → mm_access(PTRACE_MODE_ATTACH_REALCREDS)
++       → access_remote_vm(mm, VA, ..., write ? FOLL_WRITE : 0)
++```
++
++- BIND 使用调用方 PID namespace；绑定 PID 对象，防止旧 PID 退出后命中新进程。
++- 每次 ioctl 检查 `CAP_SYS_PTRACE`；每次访问检查 ptrace/LSM；设备 mode 为 0600。
++- 使用目标进程虚拟地址；不能直接 `memcpy((void *)address, ...)`。
++- 正常可写 VMA 才能写入，不使用 `FOLL_FORCE`，不修改只读代码页。
++- 单次上限 64 KiB；结构体尺寸 24 字节，ARM32/ARM64 ioctl 编码相同。
++- `transferred` 输入必须为 0；正数短传输由客户端报告失败。写失败可能已有部分副作用。
++- 读写不是事务或原子快照；应用须暂停相关更新/提供同步，否则值可能被并发覆盖。
++- PID 绑定不固定 mm：同一进程 exec 后，下一次访问重新检查新的 mm。
++- 地址由目标自己的诊断接口、测试变量地址或调试映射确定；ASLR 下不能硬编码。
++- ARM64 传入不带 top-byte tag 的规范地址。本工程未实现 MTE/tagged-pointer 语义。
++
++## 内核集成：先在完整源码副本中操作
++
++预期 API 家族为 Linux/Android common 5.10、5.15、6.1；未对目标源码编译验证。
++`mm_access` / `access_remote_vm` 是内核内部接口，不属于稳定的跨版本驱动 ABI。
++
++把整个目录复制为内核树 `drivers/misc/appmem/`，在源码副本中增加：
++
++`drivers/misc/Kconfig`：
++```kconfig
++source "drivers/misc/appmem/Kconfig"
++```
++
++`drivers/misc/Makefile`：
++```makefile
++obj-$(CONFIG_APPMEM_DEBUG) += appmem/
++```
++
++配置片段增加 `CONFIG_APPMEM_DEBUG=y`，使用目标原有 Kleaf/Bazel 或 build.sh 流程。
++ARM32 客户端还要求目标内核支持相应的兼容用户空间，以及 `CONFIG_COMPAT=y`。
++这里故意使用 Kconfig bool：不假定内部函数可供 `.ko` 引用，也不假定 GKI KMI 放行。
++若确实需要模块版，先核对目标 `Module.symvers`、KMI 符号列表、vermagic、
++MODVERSIONS、模块签名及 Clang/CFI/LTO 配置，再决定能否用现有导出接口实现。
++
++源码侧核对命令（Linux 构建机）：
++```sh
++grep -n 'mm_access' include/linux/sched/mm.h kernel/fork.c
++grep -n 'access_remote_vm' include/linux/mm.h mm/memory.c
++grep -E 'CONFIG_(MMU|MODULES|COMPAT|MODVERSIONS|MODULE_SIG|CFI|LTO)' out/.config
++grep -wE 'mm_access|access_remote_vm' out/Module.symvers
++```
++
++源码路径/输出目录按实际工程调整。未找到源码、未完成构建或没有设备时，不宣称驱动成功。
++
++## 编译客户端
++
++Linux：
++```sh
++CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
++"$CC" -std=c11 -O2 -Wall -Wextra -Werror appmemctl.c -o appmemctl-arm64
++```
++
++Windows PowerShell：
++```powershell
++$cc='E:/toolchain/android-sdk/ndk/29.0.14033849/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android24-clang.cmd'
++& $cc -std=c11 -O2 -Wall -Wextra -Werror appmemctl.c -o appmemctl-arm64
++```
++
++NDK 编译客户端；内核本身使用目标内核指定的 Clang，不用 NDK 代替。
++
++## 真机最小验证
++
++在已部署包含该驱动的开发内核后：
++```sh
++adb push appmemctl-arm64 /data/local/tmp/appmemctl
++adb shell chmod 755 /data/local/tmp/appmemctl
++adb shell su -c '/data/local/tmp/appmemctl selftest'
++```
++
++selftest fork 的子进程持有测试变量；父进程通过驱动读取、修改并恢复它。
++目标子进程通过独立管道报告实际看到的值，避免只验证客户端缓存。
++预期常量为 `0x11223344 → 0xaabbccdd → 0x11223344`，但日志中的地址/PID来自运行时。
++失败后尽力恢复已经修改的字节。目标退出或权限撤销后恢复也可能失败，日志会明确报告。
++`su` 命令格式因实现而异；SELinux 策略须为专用调试域允许设备访问与 ptrace。
++root UID 不等于具有所需 capability/SELinux 权限，不要通过全局 permissive 验证。
++
++一般调用（以实际 PID/地址替换变量）：
++```sh
++appmemctl "$PID" read "$ADDR" 4
++appmemctl "$PID" write "$ADDR" ddccbbaa
++```
++
++第二条按原始字节写入；小端目标对应整数 `0xaabbccdd`。
++写前保存原始字节，写后回读，最后恢复并回读。代码修改/执行权限、I-cache 一致性不在接口中。
++
++## 回滚
++
++- selftest：内置恢复逻辑；测试子进程最后退出，不触及实际应用。
++- 驱动部署：恢复预先备份的开发设备启动镜像/快照；本项目未执行刷写。
++- 源码集成：恢复源码副本中两处集成文件并移除新增目录。原始内核源码保持不变。
++- 本地新增源文件差异由 `ADDITIONS.patch` 记录；详细实际编译结果见 `VERIFICATION.txt`。
++
++## 已知状态
++
++目标内核源码、手机型号及 uname 尚未提供：内核编译/加载/设备 selftest = NOT RUN。
++客户端交叉编译与 ELF 检查的实际结果以 `VERIFICATION.txt` 为准。
+--- /dev/null
++++ b/ROLLBACK.sh
+@@ -0,0 +1,10 @@
++#!/system/bin/sh
++# No device images have been changed by this project.
++# The disposable child-process fixture restores its data before exiting.
++set -eu
++CLIENT="${1:-/data/local/tmp/appmemctl}"
++if [ ! -x "$CLIENT" ]; then
++    echo "Missing executable: $CLIENT" >&2
++    exit 1
++fi
++exec "$CLIENT" selftest

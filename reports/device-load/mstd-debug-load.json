@@ -1,0 +1,8 @@
+{
+  "timestamp_utc": "2026-11-20T02:31:30.538361+00:00",
+  "action": "load mstd in visible, unloadable debug mode",
+  "returncode": 0,
+  "script": "\nset -eu\n[ \"$(id -u)\" = 0 ] || exit 20\n[ \"$(getprop ro.product.device)\" = peridot ] || exit 21\n[ \"$(uname -r)\" = 6.1.138-android14-11-g0c3d559bcd85-ab14529422 ] || exit 22\n[ \"$(sha256sum /data/adb/mstd/mstd.ko | cut -d \" \" -f 1)\" = fe76c7c4f0b8d079d490e5c67126be1e6d284d639b9b5dffa720c229e7aaa04f ] || exit 23\nif grep -q \"^mstd \" /proc/modules || [ -e /sys/module/mstd ] || [ -e /dev/mstd ] || grep -qw mstd /proc/misc; then\n    echo \"Existing mstd registration detected; no insertion attempted.\"\n    exit 24\nfi\necho TAINT_BEFORE\ncat /proc/sys/kernel/tainted\necho UPTIME_BEFORE\ncat /proc/uptime\ninsmod /data/adb/mstd/mstd.ko hide_on_load=0 scrub_on_hide=0 detach_on_bind=0 devname=mstd\necho INSMOD_RC=0\ngrep \"^mstd \" /proc/modules\nls -lZ /dev/mstd\n/data/adb/mstd/tools/appmemctl -d /dev/mstd status\n",
+  "stdout": "TAINT_BEFORE\r\n5636\r\nUPTIME_BEFORE\r\n217134.23 1036915.96\r\nINSMOD_RC=0\r\nmstd 24576 0 - Live 0x0000000000000000 (O)\r\ncrw------- 1 root root u:object_r:device:s0  10, 102 2026-11-20 10:31 /dev/mstd\r\nabi_version=2 hidden=0 dev_detached=0 name_scrubbed=0\r\nlist_offset=0 kobj_offset=0\r\n",
+  "stderr": ""
+}

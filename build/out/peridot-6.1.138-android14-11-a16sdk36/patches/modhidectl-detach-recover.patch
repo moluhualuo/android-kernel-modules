@@ -1,0 +1,46 @@
+--- modhidectl.c.bak-105143	2026-11-11 09:46:17.102485400 +0800
++++ modhidectl.c	2026-11-13 10:51:43.570903100 +0800
+@@ -224,8 +224,11 @@
+ {
+ 	int fd, ret;
+ 
+-	/* 场景 A：设备未被 detach（老行为或 show 已恢复），直接 open。 */
+-	fd = open_dev();
++	/* 场景 A：设备未被 detach（老行为或 show 已恢复），直接 open。
++	 * 这里不调 open_dev()：它失败会打印 open/hint 噪声，而节点不存在
++	 * 恰恰是场景 B 的正常入口，控制钥匙在守护手里。 */
++	fd = (opt_fd >= 0) ? (int)opt_fd
++			   : open(opt_dev, O_RDWR | O_CLOEXEC);
+ 	if (fd >= 0) {
+ 		ret = do_show_fd(fd);
+ 		if (fd != (int)opt_fd)
+@@ -294,10 +297,18 @@
+ 		return daemon_loop(atoi(argv[i]));
+ 	}
+ 
++	g_pidfile = opt_pidfile;
++
++	/* show 必须先于统一 open：设备被 detach 后 /dev/<name> 已不存在，
++	 * 唯一钥匙是守护进程手里那个 fd。do_show() 自己处理两种场景。 */
++	if (!strcmp(cmd, "show")) {
++		ret = do_show();
++		goto out;
++	}
++
+ 	fd = open_dev();
+ 	if (fd < 0)
+ 		return 3;
+-	g_pidfile = opt_pidfile;
+ 
+ 	if (!strcmp(cmd, "status")) {
+ 		ret = do_status(fd);
+@@ -317,9 +328,6 @@
+ 				ret = 5;
+ 			}
+ 		}
+-	} else if (!strcmp(cmd, "show")) {
+-		ret = do_show();
+-		goto out;	/* do_show 自管 fd 生命周期 */
+ 	} else {
+ 		usage(argv[0]);
+ 		ret = 2;

@@ -1,0 +1,53 @@
+--- modhide.c.bak-103109	2026-11-11 09:46:17.102485400 +0800
++++ modhide.c	2026-11-13 10:31:33.021153000 +0800
+@@ -351,6 +351,40 @@
+ 	return 0;
+ }
+ 
++/*
++ * kobject_del() 会把 /sys/module/<name> 整棵 kernfs 子树一起销毁，但
++ * module_param_attrs / module_sect_attrs 这两个结构体仍挂在 struct module
++ * 上（内核不释放它们）。show 时只 kobject_add() 重建根目录，两个 group 的
++ * kernfs 节点不会自动回来，于是 rmmod 走 mod_sysfs_teardown() 时
++ * sysfs_remove_group() 找不到 'parameters' / 'sections' 而 WARN，留下
++ * Call trace（对隐蔽性工程等于自曝）。这里在重建根目录后把两个 group
++ * 重新挂回去，只读结构前缀，不改变内核所有权。
++ */
++struct mh_param_attrs {
++	unsigned int num;
++	struct attribute_group grp;
++};
++
++struct mh_sect_attrs {
++	struct attribute_group grp;
++	unsigned int nsections;
++};
++
++static void mh_restore_sysfs_groups(struct module *mod)
++{
++	struct mh_param_attrs *mp = (struct mh_param_attrs *)mod->mkobj.mp;
++	struct mh_sect_attrs *sa = (struct mh_sect_attrs *)mod->sect_attrs;
++
++	int r = 0;
++
++	if (mp)
++		r |= sysfs_create_group(&mod->mkobj.kobj, &mp->grp);
++	if (sa)
++		r |= sysfs_create_group(&mod->mkobj.kobj, &sa->grp);
++	if (r)
++		pr_debug(MH_TAG "sysfs group restore rc=%d\n", r);
++}
++
+ static int __mh_show(bool have_module_mutex)
+ {
+ 	int ret;
+@@ -374,6 +408,9 @@
+ 	if (ret && ret != -EEXIST)
+ 		goto out_unlock;
+ 
++	/* 根目录回来后补挂 parameters / sections 两个 group。 */
++	mh_restore_sysfs_groups(THIS_MODULE);
++
+ 	ret = mh_relink_list();
+ out_unlock:
+ 	if (!have_module_mutex)

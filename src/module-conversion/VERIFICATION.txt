@@ -1,0 +1,180 @@
+UTC=2026-11-05T06:37:43.562447+00:00
+Observed: source-level checks only.
+Kernel compilation/MODPOST/signing/loading/device selftest: NOT RUN
+Next: python3 check_module_env.py --kernel-out /absolute/path/to/matching/kernel/out
+Tool error during editing: apply_patch rejected duplicate README operations before edits; retried using separate source updates and README write.
+Synthetic preflight fixtures are not target-kernel evidence.
+First rollback attempt: powershell.exe -File rejected ROLLBACK.ps1 because running scripts is disabled. Exact output preserved in VERIFICATION.first-attempt.txt; execution policy unchanged. Testing direct Python instead; PS1 NOT EXECUTED.
+Second attempt: rollback hashes matched, but copied Python __pycache__ caused directory-membership mismatch. Exact output in VERIFICATION.second-attempt.txt. Source verification copies now exclude generated caches; tests do not write bytecode.
+Third attempt: git apply converted source LF to CRLF through inherited core.autocrlf. Exact output in VERIFICATION.third-attempt.txt. Patch validation now disables automatic EOL conversion for these git commands only; global configuration unchanged.
+Three-leg source-contract test; baseline/rollback failure is expected, not a device test.
+COMMAND: C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe D:\xianmu\nh\android-kernel\module-conversion\verify_source.py D:\xianmu\nh\android-kernel\module-conversion\runs\20261105T063743562447Z\baseline
+CWD: D:\xianmu\nh\android-kernel
+STDOUT:
+FAIL: module initialization
+FAIL: module cleanup
+PASS: module reference pin
+FAIL: tristate configuration
+PASS: device permissions
+PASS: unchanged memory access implementation
+PASS: unchanged ioctl ABI
+PASS: unchanged client
+FAIL: Kbuild module selection
+Kernel compilation and device behavior: NOT RUN
+
+STDERR:
+
+EXIT: 1; EXPECTED: 1
+COMMAND: C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe D:\xianmu\nh\android-kernel\module-conversion\verify_source.py D:\xianmu\nh\android-kernel\module-conversion\runs\20261105T063743562447Z\modified
+CWD: D:\xianmu\nh\android-kernel
+STDOUT:
+PASS: module initialization
+PASS: module cleanup
+PASS: module reference pin
+PASS: tristate configuration
+PASS: device permissions
+PASS: unchanged memory access implementation
+PASS: unchanged ioctl ABI
+PASS: unchanged client
+PASS: Kbuild module selection
+Kernel compilation and device behavior: NOT RUN
+
+STDERR:
+
+EXIT: 0; EXPECTED: 0
+COMMAND: C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe D:\xianmu\nh\android-kernel\module-conversion\test_preflight.py
+CWD: D:\xianmu\nh\android-kernel
+STDOUT:
+
+STDERR:
+test_kmi_allowlist (__main__.PreflightTests.test_kmi_allowlist) ... ok
+test_kmi_missing_symbol (__main__.PreflightTests.test_kmi_missing_symbol) ... ok
+test_missing_config (__main__.PreflightTests.test_missing_config) ... ok
+test_missing_kmi_file (__main__.PreflightTests.test_missing_kmi_file) ... ok
+test_missing_symvers (__main__.PreflightTests.test_missing_symvers) ... ok
+test_namespaced_export_requires_review (__main__.PreflightTests.test_namespaced_export_requires_review) ... ok
+test_no_mmu (__main__.PreflightTests.test_no_mmu) ... ok
+test_no_modules (__main__.PreflightTests.test_no_modules) ... ok
+test_non_vmlinux_dependency_requires_review (__main__.PreflightTests.test_non_vmlinux_dependency_requires_review) ... ok
+test_unexported_mm_access (__main__.PreflightTests.test_unexported_mm_access) ... ok
+test_unexported_remote_vm (__main__.PreflightTests.test_unexported_remote_vm) ... ok
+test_valid_synthetic_exports (__main__.PreflightTests.test_valid_synthetic_exports) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.028s
+
+OK
+
+EXIT: 0; EXPECTED: 0
+COMMAND: C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe D:\xianmu\nh\android-kernel\module-conversion\restore.py --target D:\xianmu\nh\android-kernel\module-conversion\runs\20261105T063743562447Z\rollback
+CWD: D:\xianmu\nh\android-kernel
+STDOUT:
+RESTORED: appmem.c SHA256=ed84f05ee9cc0149e1a73b1576d3e43cf9ae7718530a3cf030a4829e115e5894
+RESTORED: appmem.h SHA256=21ffb1fe478266abeea86dca56bae78658c32bd1feff9d677c1a6dd179bf2c80
+RESTORED: appmemctl.c SHA256=bf8f3f2c01617b8d63f02db1f49d2a21f51677cc263bb547f7ccc9a212040487
+REMOVED recorded addition: check_module_env.py
+REMOVED recorded addition: Kbuild
+RESTORED: Kconfig SHA256=9ce7b0473ac2269ae66b6489ebc10cb22a68cf6316ea434fb7703d2c7fa0d566
+RESTORED: Makefile SHA256=ad86a251050a13b59c34d15b57cc861866f64400e0432d33c97ed31aa585d2c8
+RESTORED: README.md SHA256=80cbc1e2f977073299c63f2f28929578339adea7721ffc0ae7c6b0846419ca63
+
+STDERR:
+
+EXIT: 0; EXPECTED: 0
+COMMAND: C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe D:\xianmu\nh\android-kernel\module-conversion\verify_source.py D:\xianmu\nh\android-kernel\module-conversion\runs\20261105T063743562447Z\rollback
+CWD: D:\xianmu\nh\android-kernel
+STDOUT:
+FAIL: module initialization
+FAIL: module cleanup
+PASS: module reference pin
+FAIL: tristate configuration
+PASS: device permissions
+PASS: unchanged memory access implementation
+PASS: unchanged ioctl ABI
+PASS: unchanged client
+FAIL: Kbuild module selection
+Kernel compilation and device behavior: NOT RUN
+
+STDERR:
+
+EXIT: 1; EXPECTED: 1
+Observed: rollback copy matches every baseline file byte-for-byte.
+COMMAND: git -c core.autocrlf=false -c core.eol=lf apply --check D:\xianmu\nh\android-kernel\module-conversion\MODULE.patch
+CWD: D:\xianmu\nh\android-kernel\module-conversion\runs\20261105T063743562447Z\rollback
+STDOUT:
+
+STDERR:
+
+EXIT: 0; EXPECTED: 0
+COMMAND: git -c core.autocrlf=false -c core.eol=lf apply D:\xianmu\nh\android-kernel\module-conversion\MODULE.patch
+CWD: D:\xianmu\nh\android-kernel\module-conversion\runs\20261105T063743562447Z\rollback
+STDOUT:
+
+STDERR:
+
+EXIT: 0; EXPECTED: 0
+COMMAND: C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe D:\xianmu\nh\android-kernel\module-conversion\verify_source.py D:\xianmu\nh\android-kernel\module-conversion\runs\20261105T063743562447Z\rollback
+CWD: D:\xianmu\nh\android-kernel
+STDOUT:
+PASS: module initialization
+PASS: module cleanup
+PASS: module reference pin
+PASS: tristate configuration
+PASS: device permissions
+PASS: unchanged memory access implementation
+PASS: unchanged ioctl ABI
+PASS: unchanged client
+PASS: Kbuild module selection
+Kernel compilation and device behavior: NOT RUN
+
+STDERR:
+
+EXIT: 0; EXPECTED: 0
+Observed: patch reconstructs the modified copy after rollback.
+COMMAND: C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe D:\xianmu\nh\android-kernel\module-conversion\restore.py --target D:\xianmu\nh\android-kernel\module-conversion\runs\20261105T063743562447Z\edited-refusal
+CWD: D:\xianmu\nh\android-kernel
+STDOUT:
+
+STDERR:
+ERROR: Target was edited or is missing: appmem.c; no files changed
+
+EXIT: 1; EXPECTED: 1
+COMMAND: C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe D:\xianmu\nh\android-kernel\module-conversion\restore.py --target D:\xianmu\nh\android-kernel\appmem
+CWD: D:\xianmu\nh\android-kernel
+STDOUT:
+
+STDERR:
+ERROR: Target must be appmem-module or a verification copy inside module-conversion/runs
+
+EXIT: 1; EXPECTED: 1
+COMMAND: "C:\Program Files\Git\bin\bash.exe" -n D:/xianmu/nh/android-kernel/module-conversion/ROLLBACK.sh
+CWD: D:\xianmu\nh\android-kernel
+STDOUT:
+
+STDERR:
+
+EXIT: 0; EXPECTED: 0
+COMMAND: "C:\Program Files\Git\bin\bash.exe" D:/xianmu/nh/android-kernel/module-conversion/ROLLBACK.sh --target D:/xianmu/nh/android-kernel/module-conversion/runs/20261105T063743562447Z/shell-rollback
+CWD: D:\xianmu\nh\android-kernel
+STDOUT:
+RESTORED: appmem.c SHA256=ed84f05ee9cc0149e1a73b1576d3e43cf9ae7718530a3cf030a4829e115e5894
+RESTORED: appmem.h SHA256=21ffb1fe478266abeea86dca56bae78658c32bd1feff9d677c1a6dd179bf2c80
+RESTORED: appmemctl.c SHA256=bf8f3f2c01617b8d63f02db1f49d2a21f51677cc263bb547f7ccc9a212040487
+REMOVED recorded addition: check_module_env.py
+REMOVED recorded addition: Kbuild
+RESTORED: Kconfig SHA256=9ce7b0473ac2269ae66b6489ebc10cb22a68cf6316ea434fb7703d2c7fa0d566
+RESTORED: Makefile SHA256=ad86a251050a13b59c34d15b57cc861866f64400e0432d33c97ed31aa585d2c8
+RESTORED: README.md SHA256=80cbc1e2f977073299c63f2f28929578339adea7721ffc0ae7c6b0846419ca63
+
+STDERR:
+
+EXIT: 0; EXPECTED: 0
+FILE appmem.c BASELINE=ed84f05ee9cc0149e1a73b1576d3e43cf9ae7718530a3cf030a4829e115e5894 MODIFIED=048d2177658426268d9f51422fd279e22b3e2e9a368b7da33258fa74d26f684d
+FILE appmem.h BASELINE=21ffb1fe478266abeea86dca56bae78658c32bd1feff9d677c1a6dd179bf2c80 MODIFIED=21ffb1fe478266abeea86dca56bae78658c32bd1feff9d677c1a6dd179bf2c80
+FILE appmemctl.c BASELINE=bf8f3f2c01617b8d63f02db1f49d2a21f51677cc263bb547f7ccc9a212040487 MODIFIED=bf8f3f2c01617b8d63f02db1f49d2a21f51677cc263bb547f7ccc9a212040487
+FILE check_module_env.py BASELINE=None MODIFIED=d925f5eb276e3a71f790b01a1d4f3eb635c7075fb2799687ee6b83d7b2a7c768
+FILE Kbuild BASELINE=None MODIFIED=ad86a251050a13b59c34d15b57cc861866f64400e0432d33c97ed31aa585d2c8
+FILE Kconfig BASELINE=9ce7b0473ac2269ae66b6489ebc10cb22a68cf6316ea434fb7703d2c7fa0d566 MODIFIED=72037cfcf77c1d8ac50748503db5bc2ca4e1d83b93baa8c6f7dd1f05726e2f82
+FILE Makefile BASELINE=ad86a251050a13b59c34d15b57cc861866f64400e0432d33c97ed31aa585d2c8 MODIFIED=6d15cdce6d81841e4a7535298acac1517417d943e91ce5231c321b59db95b449
+FILE README.md BASELINE=80cbc1e2f977073299c63f2f28929578339adea7721ffc0ae7c6b0846419ca63 MODIFIED=df338f53d5a47271ea88adc7734a4c52e288b8b65726152668b462a4981e6258
+PASS: source checks, 12 preflight tests, rollback safety and patch reconstruction; original sources unchanged.

@@ -1,0 +1,4 @@
+# oracle: 318 modules, 3711 symbols
+# patched 0, already-ok 2368, no-ref 12899
+
+

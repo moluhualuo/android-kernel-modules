@@ -1,0 +1,8 @@
+config APPMEM_DEBUG
+	bool "Application data memory debug interface"
+	depends on MMU
+	default n
+	help
+	  Built-in /dev/appmem interface for PID-bound memory diagnostics.
+	  Requires CAP_SYS_PTRACE and preserves ptrace/LSM access checks.
+	  Do not enable in production configurations.

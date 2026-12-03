@@ -1,0 +1,338 @@
+--- a/appmem.c
++++ b/appmem.c
+@@ -199,6 +199,13 @@
+ {
+     return misc_register(&appmem_device);
+ }
+-device_initcall(appmem_init);
++
++static void __exit appmem_exit(void)
++{
++    misc_deregister(&appmem_device);
++}
++
++module_init(appmem_init);
++module_exit(appmem_exit);
+ MODULE_LICENSE("GPL");
+ MODULE_DESCRIPTION("Ptrace-policy checked application data memory interface");
+--- /dev/null
++++ b/check_module_env.py
+@@ -0,0 +1,89 @@
++#!/usr/bin/env python3
++"""Check fragile module dependencies without changing a kernel or device."""
++import argparse
++from pathlib import Path
++import sys
++
++REQUIRED_SYMBOLS = ("mm_access", "access_remote_vm")
++
++
++def check_kernel(kernel_out, kmi_list=None):
++    root = Path(kernel_out).resolve()
++    errors, notes = [], [f"Kernel output: {root}"]
++    config_path = root / ".config"
++    symvers_path = root / "Module.symvers"
++    if not (root / "Makefile").is_file():
++        errors.append("Kernel output lacks Makefile; use a configured kernel build directory")
++    config = {}
++    if not config_path.is_file():
++        errors.append("Missing .config")
++    else:
++        for line in config_path.read_text(encoding="utf-8").splitlines():
++            if line.startswith("CONFIG_") and "=" in line:
++                key, value = line.split("=", 1)
++                config[key] = value
++        for key in ("CONFIG_MODULES", "CONFIG_MMU"):
++            if config.get(key) != "y":
++                errors.append(f"{key}=y is required")
++        for key in ("CONFIG_ARM64", "CONFIG_COMPAT", "CONFIG_MODVERSIONS",
++                    "CONFIG_MODULE_SIG", "CONFIG_MODULE_SIG_FORCE",
++                    "CONFIG_CFI_CLANG", "CONFIG_LTO_CLANG"):
++            notes.append(f"{key}={config.get(key, 'n / absent')}")
++    symbols = {}
++    if not symvers_path.is_file():
++        errors.append("Missing Module.symvers; modules_prepare alone is insufficient")
++    else:
++        for line in symvers_path.read_text(encoding="utf-8").splitlines():
++            fields = line.split()
++            if len(fields) >= 4:
++                symbols[fields[1]] = fields
++        for symbol in REQUIRED_SYMBOLS:
++            fields = symbols.get(symbol)
++            if fields is None:
++                errors.append(f"Unexported or unavailable required symbol: {symbol}")
++            else:
++                notes.append(f"Export: {' '.join(fields)}")
++                if fields[2] != "vmlinux":
++                    errors.append(f"{symbol} comes from {fields[2]}, not vmlinux; dependency needs review")
++                if len(fields) >= 5 and fields[4]:
++                    errors.append(f"{symbol} has namespace {fields[4]}; add a target-version-correct import first")
++    if kmi_list is not None:
++        path = Path(kmi_list)
++        if not path.is_file():
++            errors.append(f"Missing KMI symbol list: {path}")
++        else:
++            allowed = set()
++            for line in path.read_text(encoding="utf-8").splitlines():
++                token = line.split("#", 1)[0].strip()
++                if token and not token.startswith("["):
++                    allowed.update(token.split())
++            for symbol in REQUIRED_SYMBOLS:
++                if symbol not in allowed:
++                    errors.append(f"Required symbol absent from supplied KMI list: {symbol}")
++    else:
++        notes.append("KMI list NOT CHECKED; GKI/vendor compatibility remains unverified")
++    notes.append("This checks two fragile dependencies, not every compiler-generated import")
++    notes.append("MODPOST, signing, vermagic, CFI/LTO and device testing remain required")
++    return errors, notes
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--kernel-out", required=True)
++    parser.add_argument("--kmi-list")
++    args = parser.parse_args()
++    try:
++        errors, notes = check_kernel(args.kernel_out, args.kmi_list)
++    except (OSError, UnicodeError) as exc:
++        print(f"ERROR: {exc}", file=sys.stderr)
++        return 2
++    for note in notes:
++        print(note)
++    for error in errors:
++        print(f"ERROR: {error}", file=sys.stderr)
++    print("BLOCKED" if errors else "PREFLIGHT PASS (not a build/load result)")
++    return 1 if errors else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/Kbuild
+@@ -0,0 +1 @@
++obj-$(CONFIG_APPMEM_DEBUG) += appmem.o
+--- a/Kconfig
++++ b/Kconfig
+@@ -1,8 +1,10 @@
+ config APPMEM_DEBUG
+-	bool "Application data memory debug interface"
+-	depends on MMU
++	tristate "Application data memory debug interface"
++	depends on MMU && MODULES
+ 	default n
+ 	help
+-	  Built-in /dev/appmem interface for PID-bound memory diagnostics.
++	  /dev/appmem interface for PID-bound memory diagnostics.
++	  Select M for a loadable module. The target kernel must export
++	  mm_access and access_remote_vm and permit their use in its KMI.
+ 	  Requires CAP_SYS_PTRACE and preserves ptrace/LSM access checks.
+ 	  Do not enable in production configurations.
+--- a/Makefile
++++ b/Makefile
+@@ -1 +1,19 @@
+-obj-$(CONFIG_APPMEM_DEBUG) += appmem.o
++KDIR ?=
++ARCH ?= arm64
++LLVM ?= 1
++PYTHON ?= python3
++KMI_LIST ?=
++
++.PHONY: all modules preflight clean
++all: modules
++
++preflight:
++	@test -n "$(KDIR)" || { echo "ERROR: set KDIR to the matching, built kernel output directory" >&2; exit 2; }
++	$(PYTHON) "$(CURDIR)/check_module_env.py" --kernel-out "$(KDIR)" $(if $(KMI_LIST),--kmi-list "$(KMI_LIST)")
++
++modules: preflight
++	$(MAKE) -C "$(KDIR)" M="$(CURDIR)" ARCH="$(ARCH)" LLVM="$(LLVM)" CONFIG_APPMEM_DEBUG=m modules
++
++clean:
++	@test -n "$(KDIR)" || { echo "ERROR: set KDIR" >&2; exit 2; }
++	$(MAKE) -C "$(KDIR)" M="$(CURDIR)" ARCH="$(ARCH)" LLVM="$(LLVM)" clean
+--- a/README.md
++++ b/README.md
+@@ -1,111 +1,85 @@
+-# Android application memory debug driver
++# appmem loadable-module source variant
+ 
+-本工程包含内建驱动 `appmem.c`、共享 ioctl ABI `appmem.h`、命令行客户端
+-`appmemctl.c`，以及跨进程“读取→修改→回读→恢复→目标进程确认”的 selftest。
+-它不是无需适配即可加载的 GKI 模块，也不包含刷机脚本。
++这是 ../appmem 的模块化源码副本，原目录未修改。当前没有目标内核源码、
++构建输出或设备信息；尚未生成或加载 appmem.ko。
+ 
+-## 接口与实现
++## 源码改动
+ 
+-```
+-client → /dev/appmem → APPMEM_BIND(PID) → referenced struct pid
+-       → APPMEM_READ/WRITE(VA, buffer, length)
+-       → mm_access(PTRACE_MODE_ATTACH_REALCREDS)
+-       → access_remote_vm(mm, VA, ..., write ? FOLL_WRITE : 0)
++- Kconfig 改为 tristate，支持 CONFIG_APPMEM_DEBUG=m。
++- module_init 注册设备，module_exit 调用 misc_deregister。
++- 保留 .owner = THIS_MODULE：打开的文件描述符持有模块引用，不要强制卸载。
++- ioctl ABI、PID 对象引用、0600、CAP_SYS_PTRACE、ptrace/LSM 检查不改变。
++- 这是正常可见的模块，仍注册 /dev/appmem，没有运行时隐匿逻辑。
++
++## 必须先核对目标内核
++
++实现依赖 mm_access 与 access_remote_vm；许多内核没有导出前者。
++出现在源码或 kallsyms 中，不等于可以供模块链接。
++需要目标完整构建的 Module.symvers，以及适用的 GKI/vendor KMI 白名单。
++未导出时本预检查停止，须针对目标设计导出接口或采用内建版本。
++不能仅凭这一份源码生成对任意 Android/GKI 内核通用的模块。
++
++还需匹配内核版本、配置、工具链、MODVERSIONS、签名与 CFI/LTO。
++预检查只覆盖两个易缺失的接口；MODPOST 和实际加载检查仍不可省略。
++
++## 外部模块构建（Linux 构建机，NOT RUN）
++
++KDIR 必须是与设备匹配、已完成必要构建的内核输出目录，包含 Makefile、
++.config、Module.symvers 和生成头文件。modules_prepare 不保证生成符号版本。
++使用内核原有工具链，而不是 NDK 的用户空间编译器。
++
++```sh
++export KDIR=/absolute/path/to/matching/kernel/out
++python3 check_module_env.py --kernel-out "$KDIR"
++make KDIR="$KDIR" ARCH=arm64 LLVM=1
++# 如果需要核对 KMI 白名单：
++make KDIR="$KDIR" ARCH=arm64 LLVM=1 KMI_LIST=/absolute/path/to/abi_symbol_list
+ ```
+ 
+-- BIND 使用调用方 PID namespace；绑定 PID 对象，防止旧 PID 退出后命中新进程。
+-- 每次 ioctl 检查 `CAP_SYS_PTRACE`；每次访问检查 ptrace/LSM；设备 mode 为 0600。
+-- 使用目标进程虚拟地址；不能直接 `memcpy((void *)address, ...)`。
+-- 正常可写 VMA 才能写入，不使用 `FOLL_FORCE`，不修改只读代码页。
+-- 单次上限 64 KiB；结构体尺寸 24 字节，ARM32/ARM64 ioctl 编码相同。
+-- `transferred` 输入必须为 0；正数短传输由客户端报告失败。写失败可能已有部分副作用。
+-- 读写不是事务或原子快照；应用须暂停相关更新/提供同步，否则值可能被并发覆盖。
+-- PID 绑定不固定 mm：同一进程 exec 后，下一次访问重新检查新的 mm。
+-- 地址由目标自己的诊断接口、测试变量地址或调试映射确定；ASLR 下不能硬编码。
+-- ARM64 传入不带 top-byte tag 的规范地址。本工程未实现 MTE/tagged-pointer 语义。
++编译器 bin 目录需在 PATH 中；ARCH、LLVM、其他参数使用目标实际要求。
++Makefile 的递归调用传入 CONFIG_APPMEM_DEBUG=m，Kbuild 选择 appmem.o。
++Kleaf/Bazel 项目优先使用目标自身的外部模块规则，不假定上述 make 通用。
+ 
+-## 内核集成：先在完整源码副本中操作
++## 内核树内构建
+ 
+-预期 API 家族为 Linux/Android common 5.10、5.15、6.1；未对目标源码编译验证。
+-`mm_access` / `access_remote_vm` 是内核内部接口，不属于稳定的跨版本驱动 ABI。
++复制到源码副本 drivers/misc/appmem/；父级 Kconfig 引入本目录 Kconfig，
++父级 Makefile 增加 obj-$(CONFIG_APPMEM_DEBUG) += appmem/。
++设置 CONFIG_MODULES=y、CONFIG_APPMEM_DEBUG=m，使用目标原有构建流程。
++Kbuild 管理本目录对象；不要同时部署原内建版本与此模块版本。
+ 
+-把整个目录复制为内核树 `drivers/misc/appmem/`，在源码副本中增加：
++## 加载和卸载（全部 NOT RUN）
+ 
+-`drivers/misc/Kconfig`：
+-```kconfig
+-source "drivers/misc/appmem/Kconfig"
++仅在构建、签名、匹配检查完成后的开发设备验证：
++
++```sh
++modinfo appmem.ko
++adb push appmem.ko /data/local/tmp/appmem.ko
++adb push ../appmem/appmemctl-arm64 /data/local/tmp/appmemctl
++adb shell chmod 755 /data/local/tmp/appmemctl
++adb shell su -c 'insmod /data/local/tmp/appmem.ko'
++adb shell su -c 'ls -l /dev/appmem; cat /proc/modules'
++adb shell su -c '/data/local/tmp/appmemctl selftest'
++# 关闭所有客户端文件描述符之后卸载：
++adb shell su -c 'rmmod appmem'
++adb shell su -c 'test ! -e /dev/appmem'
+ ```
+ 
+-`drivers/misc/Makefile`：
+-```makefile
+-obj-$(CONFIG_APPMEM_DEBUG) += appmem/
++需要专用调试域的 SELinux 与 capability 配置；检查加载失败的内核日志。
++selftest 的子进程提供测试变量，验证读取、修改、回读、恢复和子进程实际值。
++ARM32 客户端需要目标兼容用户空间及 CONFIG_COMPAT。
++
++## 源码差异与回滚
++
++修改目录：本目录。原始副本、MODULE.patch、MANIFEST.json、VERIFICATION.txt
++和 ROLLBACK 脚本位于 ../module-conversion/。
++从 android-kernel 根目录执行：
++
++```powershell
++python module-conversion/restore.py --target appmem-module
+ ```
+ 
+-配置片段增加 `CONFIG_APPMEM_DEBUG=y`，使用目标原有 Kleaf/Bazel 或 build.sh 流程。
+-ARM32 客户端还要求目标内核支持相应的兼容用户空间，以及 `CONFIG_COMPAT=y`。
+-这里故意使用 Kconfig bool：不假定内部函数可供 `.ko` 引用，也不假定 GKI KMI 放行。
+-若确实需要模块版，先核对目标 `Module.symvers`、KMI 符号列表、vermagic、
+-MODVERSIONS、模块签名及 Clang/CFI/LTO 配置，再决定能否用现有导出接口实现。
+-
+-源码侧核对命令（Linux 构建机）：
+-```sh
+-grep -n 'mm_access' include/linux/sched/mm.h kernel/fork.c
+-grep -n 'access_remote_vm' include/linux/mm.h mm/memory.c
+-grep -E 'CONFIG_(MMU|MODULES|COMPAT|MODVERSIONS|MODULE_SIG|CFI|LTO)' out/.config
+-grep -wE 'mm_access|access_remote_vm' out/Module.symvers
+-```
+-
+-源码路径/输出目录按实际工程调整。未找到源码、未完成构建或没有设备时，不宣称驱动成功。
+-
+-## 编译客户端
+-
+-Linux：
+-```sh
+-CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+-"$CC" -std=c11 -O2 -Wall -Wextra -Werror appmemctl.c -o appmemctl-arm64
+-```
+-
+-Windows PowerShell：
+-```powershell
+-$cc='E:/toolchain/android-sdk/ndk/29.0.14033849/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android24-clang.cmd'
+-& $cc -std=c11 -O2 -Wall -Wextra -Werror appmemctl.c -o appmemctl-arm64
+-```
+-
+-NDK 编译客户端；内核本身使用目标内核指定的 Clang，不用 NDK 代替。
+-
+-## 真机最小验证
+-
+-在已部署包含该驱动的开发内核后：
+-```sh
+-adb push appmemctl-arm64 /data/local/tmp/appmemctl
+-adb shell chmod 755 /data/local/tmp/appmemctl
+-adb shell su -c '/data/local/tmp/appmemctl selftest'
+-```
+-
+-selftest fork 的子进程持有测试变量；父进程通过驱动读取、修改并恢复它。
+-目标子进程通过独立管道报告实际看到的值，避免只验证客户端缓存。
+-预期常量为 `0x11223344 → 0xaabbccdd → 0x11223344`，但日志中的地址/PID来自运行时。
+-失败后尽力恢复已经修改的字节。目标退出或权限撤销后恢复也可能失败，日志会明确报告。
+-`su` 命令格式因实现而异；SELinux 策略须为专用调试域允许设备访问与 ptrace。
+-root UID 不等于具有所需 capability/SELinux 权限，不要通过全局 permissive 验证。
+-
+-一般调用（以实际 PID/地址替换变量）：
+-```sh
+-appmemctl "$PID" read "$ADDR" 4
+-appmemctl "$PID" write "$ADDR" ddccbbaa
+-```
+-
+-第二条按原始字节写入；小端目标对应整数 `0xaabbccdd`。
+-写前保存原始字节，写后回读，最后恢复并回读。代码修改/执行权限、I-cache 一致性不在接口中。
+-
+-## 回滚
+-
+-- selftest：内置恢复逻辑；测试子进程最后退出，不触及实际应用。
+-- 驱动部署：恢复预先备份的开发设备启动镜像/快照；本项目未执行刷写。
+-- 源码集成：恢复源码副本中两处集成文件并移除新增目录。原始内核源码保持不变。
+-- 本地新增源文件差异由 `ADDITIONS.patch` 记录；详细实际编译结果见 `VERIFICATION.txt`。
+-
+-## 已知状态
+-
+-目标内核源码、手机型号及 uname 尚未提供：内核编译/加载/设备 selftest = NOT RUN。
+-客户端交叉编译与 ELF 检查的实际结果以 `VERIFICATION.txt` 为准。
++或者使用 module-conversion/ROLLBACK.ps1；Linux 可运行 ROLLBACK.sh。
++本机执行策略阻止 .ps1 运行，Windows 请优先使用上述 Python 命令，不必修改策略。
++回滚仅在文件仍匹配记录的模块化版本时恢复原源码，移除记录的新增文件。
++发现后续修改时停止，避免覆盖。它不操作手机、不刷写、不自动卸载模块。
++生产配置不启用该调试接口。

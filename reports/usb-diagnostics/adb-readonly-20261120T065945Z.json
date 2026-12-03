@@ -1,0 +1,21 @@
+{
+  "timestamp_utc": "2026-11-20T06:59:45.734171+00:00",
+  "devices_returncode": 0,
+  "devices": [
+    {
+      "state": "device",
+      "details": [
+        "product:peridot",
+        "model:24069RA21C",
+        "device:peridot",
+        "transport_id:1"
+      ]
+    }
+  ],
+  "stderr": "* daemon not running; starting now at tcp:5037\n* daemon started successfully",
+  "device_probe": {
+    "returncode": 0,
+    "stdout": "DEVICE\nperidot\nUSB_STATE\n\nUSB_CONFIG\nadb\nPERSISTENT_USB_CONFIG\nadb\nADBD_SERVICE\nrunning\nBOOT_COMPLETED\n1\nUPTIME\n233230.04 1117523.40\n",
+    "stderr": ""
+  }
+}

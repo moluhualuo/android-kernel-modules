@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "driver_version": "2.2.0",
+  "uapi_version": 2,
+  "targets": [
+    {"id": "android14-6.1-arm64-4k", "branch": "android14-6.1", "architecture": "arm64", "page_size": 4096, "enabled": true},
+    {"id": "android12-5.10-arm64-4k", "branch": "android12-5.10", "architecture": "arm64", "page_size": 4096, "enabled": false},
+    {"id": "android13-5.15-arm64-4k", "branch": "android13-5.15", "architecture": "arm64", "page_size": 4096, "enabled": false},
+    {"id": "android15-6.6-arm64-4k", "branch": "android15-6.6", "architecture": "arm64", "page_size": 4096, "enabled": false},
+    {"id": "android15-6.6-arm64-16k", "branch": "android15-6.6", "architecture": "arm64", "page_size": 16384, "enabled": false},
+    {"id": "android16-6.12-arm64-16k", "branch": "android16-6.12", "architecture": "arm64", "page_size": 16384, "enabled": false}
+  ]
+}

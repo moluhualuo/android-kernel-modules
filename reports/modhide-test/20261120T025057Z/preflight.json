@@ -1,0 +1,6 @@
+{
+  "timestamp_utc": "2026-11-20T02:50:57.677315+00:00",
+  "returncode": 0,
+  "stdout": "UPTIME\r\n218301.20 1044328.49\r\nTAINT\r\n5636\r\nLOADED_MODULES\r\nmstd 24576 0 - Live 0x0000000000000000 (O)\r\nMODHIDE_DEVICE\r\nCANDIDATE_FILES\r\ned217c586e89731fca2ec2d243aa609f772cda1c77d88dc542bd3197d9b78aab  /data/adb/mstd/tools/modhide.ko\r\n63c519b8040ba64d13b438da73fe6e1e9b5b9c4bb13b61284331516a86077e0c  /data/adb/mstd/tools/modhidectl\r\n63c519b8040ba64d13b438da73fe6e1e9b5b9c4bb13b61284331516a86077e0c  /data/adb/mstd/tools/modhidectl-new\r\nMSTD_STATUS\r\nabi_version=2 hidden=0 dev_detached=0 name_scrubbed=0\r\nlist_offset=0 kobj_offset=0\r\nPREFLIGHT_DONE\r\n",
+  "stderr": ""
+}

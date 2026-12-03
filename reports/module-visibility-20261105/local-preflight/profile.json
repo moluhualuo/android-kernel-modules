@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "status": "device_selection_required",
+  "devices": {},
+  "properties": {},
+  "kernel": {},
+  "config": {},
+  "evidence": [
+    {
+      "command": [
+        "C:\\Windows\\adb.EXE",
+        "devices",
+        "-l"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "List of devices attached\r\n\r\n"
+    }
+  ],
+  "gki_status": "UNCONFIRMED: match device source and build metadata",
+  "image_build": "NOT RUN: device source, stock images and requested feature required",
+  "error": "Expected exactly one ready device; found 0. Connect/authorize a device or use --serial.",
+  "collected_at_utc": "20261105T010935.993438Z"
+}

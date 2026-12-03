@@ -1,0 +1,35 @@
+=== tree .config: kprobes/trim/sig ===
+CONFIG_KPROBES=y
+CONFIG_LTO_NONE=y
+CONFIG_CFI_CLANG=y
+CONFIG_MODVERSIONS=y
+CONFIG_MODULE_SIG_PROTECT=y
+CONFIG_TRIM_UNUSED_KSYMS=y
+CONFIG_UNUSED_KSYMS_WHITELIST="abi_symbollist.raw"
+CONFIG_KPROBE_EVENTS=y
+
+=== register_kprobe in Module.symvers? ===
+0x0472cf3b	register_kprobe	vmlinux	EXPORT_SYMBOL_GPL	
+0xeb78b1ed	unregister_kprobe	vmlinux	EXPORT_SYMBOL_GPL	
+
+=== Module.symvers mtime/size ===
+-rw-r--r-- 1 root root    911638 2026-11-11 16:13:56.366659800 +0800 /root/kbuild/gki-6.1.138/Module.symvers
+-rwxr-xr-x 1 root root 326500304 2026-11-10 17:05:29.225219700 +0800 /root/kbuild/gki-6.1.138/vmlinux
+
+=== kprobes.c exports ===
+1690:EXPORT_SYMBOL_GPL(register_kprobe);
+1844:EXPORT_SYMBOL_GPL(register_kprobes);
+1850:EXPORT_SYMBOL_GPL(unregister_kprobe);
+1869:EXPORT_SYMBOL_GPL(unregister_kprobes);
+
+=== android abi symbol list mentions ===
+/root/kbuild/gki-6.1.138/android/abi_gki_aarch64.stg:397686:  name: "register_kprobe"
+/root/kbuild/gki-6.1.138/android/abi_gki_aarch64.stg:397691:  full_name: "register_kprobe"
+/root/kbuild/gki-6.1.138/android/abi_gki_aarch64.stg:411442:  name: "unregister_kprobe"
+/root/kbuild/gki-6.1.138/android/abi_gki_aarch64.stg:411447:  full_name: "unregister_kprobe"
+/root/kbuild/gki-6.1.138/android/abi_gki_aarch64_mtk:2253:  register_kprobe
+/root/kbuild/gki-6.1.138/android/abi_gki_aarch64_mtk:3194:  unregister_kprobe
+/root/kbuild/gki-6.1.138/android/abi_gki_aarch64_qcom:2731:  register_kprobe
+/root/kbuild/gki-6.1.138/android/abi_gki_aarch64_qcom:3844:  unregister_kprobe
+/root/kbuild/gki-6.1.138/android/abi_gki_aarch64_unisoc:1773:  register_kprobe
+/root/kbuild/gki-6.1.138/android/abi_gki_aarch64_unisoc:1774:  unregister_kprobe

@@ -1,0 +1,10 @@
+config APPMEM_DEBUG
+	tristate "Application data memory debug interface"
+	depends on MMU && MODULES
+	default n
+	help
+	  /dev/appmem interface for PID-bound memory diagnostics.
+	  Select M for a loadable module. The target kernel must export
+	  mm_access and access_remote_vm and permit their use in its KMI.
+	  Requires CAP_SYS_PTRACE and preserves ptrace/LSM access checks.
+	  Do not enable in production configurations.

@@ -1,0 +1,7 @@
+{
+  "timestamp_utc": "2026-11-20T03:14:35.264251+00:00",
+  "user_selected_cleanup": "reboot after test",
+  "returncode": 0,
+  "stdout": "UPTIME\r\n219718.82 1051910.72\r\nTAINT\r\n5636\r\nMODULES\r\nmstd 24576 0 - Live 0x0000000000000000 (O)\r\nHASHES\r\nfe76c7c4f0b8d079d490e5c67126be1e6d284d639b9b5dffa720c229e7aaa04f  /data/adb/mstd/mstd.ko\r\n2ec1789697c71faa665a780c90ecabf4a1a1a1b5b05f5b5d0505503f861ae39d  /data/adb/mstd/tools/appmemctl\r\nSTATUS\r\nabi_version=2 hidden=0 dev_detached=0 name_scrubbed=0\r\nlist_offset=0 kobj_offset=0\r\nPREFLIGHT_DONE\r\n",
+  "stderr": ""
+}

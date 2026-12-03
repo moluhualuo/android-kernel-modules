@@ -1,0 +1,65 @@
+appmem-module stealth v2 VERIFICATION
+date: 2026-11-09T09:16:03+08:00
+
+[hashes] current (v2):
+8ada2d6c6204be23f1212267d35dac2010d4e7d0f54feac1b9a2309c92db08fd *appmem.c
+8278437728022ac0f97706d537efe2fe05b3456be21128eff4f681eb81b57f3f *appmem.h
+21507164938b6d3cceaf678f37ed10bc128fc642cca63467ac0007126a4d7e5f *appmemctl.c
+a1939f6ca5ae6ba3b497513a0407b2ff373067ff26d00e508c575ba66ac44bc1 *Kbuild
+7196b13b8f3e7f4790003dd8b5f3dd081d5d6d32c9e95db944597bd80a317cea *Kconfig
+128fe72fc93792bfaf550c62717177d35b1db7ef874ad7b2400e0d31394f6743 *verify_source.py
+a6c6a523bfcb5a1a76a0a08fc68e0b93be300097af3baef38215c3c5aab4dcd3 *REPORT-STEALTH.md
+
+[hashes] baseline (v1):
+048d2177658426268d9f51422fd279e22b3e2e9a368b7da33258fa74d26f684d *appmem.c
+21ffb1fe478266abeea86dca56bae78658c32bd1feff9d677c1a6dd179bf2c80 *appmem.h
+bf8f3f2c01617b8d63f02db1f49d2a21f51677cc263bb547f7ccc9a212040487 *appmemctl.c
+ad86a251050a13b59c34d15b57cc861866f64400e0432d33c97ed31aa585d2c8 *Kbuild
+72037cfcf77c1d8ac50748503db5bc2ca4e1d83b93baa8c6f7dd1f05726e2f82 *Kconfig
+d925f5eb276e3a71f790b01a1d4f3eb635c7075fb2799687ee6b83d7b2a7c768 *check_module_env.py
+
+[contract] verify_source.py:
+PASS  appmem.c     ²»µ÷ÓÃ kallsyms_lookup_name£¨5.7 ÆðÎ´µ¼³ö£©
+PASS  appmem.c     ²»ÒýÓÃ static ·ûºÅ module_kset
+PASS  appmem.c     ½öÍ¨¹ý THIS_MODULE ¶¨Î»×ÔÉí
+PASS  appmem.c     list ÁÚ¾Ó»¥Ö¸×ÔÐ£Ñé£¨Õª³ýÇ°£©
+PASS  appmem.c     kobject ÅÐ¶¨ÒªÇó kset ÃûÎª module
+PASS  appmem.c     sysfs ²àÊ¹ÓÃ kobject_del Õª³ý
+PASS  appmem.c     »Ö¸´²à kobject_add ÇÒ parent À´×Ô±£´æÖµ
+PASS  appmem.c     kobject_del Ç°±£´æ parent£¨»á±»ÇåÁã£©
+PASS  appmem.c     ²å»ØÇ°Ð£ÑéÁÚ¾Ó¹ØÏµ£¬¾Ü¾øÆÆ»µÁ´±í
+PASS  appmem.c     open Óë ioctl ¾ù¼ì²é CAP_SYS_PTRACE
+PASS  appmem.c     Ã¿´Î transfer ¸´²é mm_access(PTRACE_MODE_ATTACH_REALCREDS)
+PASS  appmem.c     ²»°Ñ FOLL_FORCE ´«¸ø GUP ÏµÁÐ£¨×ðÖØ VMA È¨ÏÞ£©
+PASS  appmem.c     modules Á´±íÐ´ÈëÔËÐÐÔÚ module_mutex ÁÙ½çÇøÄÚ
+PASS  appmem.c     init ×ßÒÑ³ÖËø±äÌå£¨load_module ³ÖËøµ÷ init£©
+PASS  appmem.c     exit ×ßÒÑ³ÖËø±äÌå£¨delete_module ³ÖËøµ÷ exit£©
+PASS  appmem.c     ioctl Â·¾¶×ß×ÔÐÐÈ¡Ëø±äÌå£¨have_module_mutex=false£©
+PASS  appmem.c     am_stealth_mutex ´®ÐÐ»¯ one-shot ×´Ì¬±ä¸ü
+PASS  appmem.c     exit ·ÀÖ¹¶ÔÒÑ detach Éè±¸¶þ´Î deregister£¨misc_list UAF£©
+PASS  appmem.c     bind ³É¹¦ºó¿É×Ô¶¯ detach Éè±¸
+PASS  appmem.c     Ä£¿éÃèÊöÖÐÐÔ»¯£¨²»º¬ appmem/debug ÌØÕ÷×Ö·û´®£©
+PASS  appmem.c     GPL Ðí¿ÉÖ¤£¨±ÜÃâ taint£©
+PASS  appmem.h     UAPI ABI °æ±¾ 2
+PASS  appmem.h     UAPI ¿ØÖÆÈýÂ· ioctl Æë±¸£¨DETACH/HIDE/STATUS£©
+PASS  appmem.h     UAPI scrub Æì±ê´æÔÚ
+PASS  appmemctl.c  ÓÃ»§Ì¬¸´ÓÃÍ¬Ò» UAPI Í·
+PASS  appmemctl.c  ÓÃ»§Ì¬²»ÖØ¸´¶¨Òå ioctl ºÅ
+PASS  Kbuild       Ä£¿éÃûÖÐÐÔ»¯£¨Kbuild ²úÎï mstd.ko£©
+PASS  appmem.c     Éè±¸Ãû²ÎÊý»¯ÇÒÄ¬ÈÏÖÐÐÔ
+PASS  appmemctl.c  [structural] ÓÃ»§Ì¬Êµ¼Êµ÷ÓÃ UAPI ¶¨ÒåµÄÈýÂ·Êý¾Ý ioctl
+PASS  appmemctl.c  [structural] ÓÃ»§Ì¬Êµ¼Êµ÷ÓÃ UAPI ¶¨ÒåµÄ¿ØÖÆ ioctl
+
+OK: 30 contracts hold
+contract result: ALL PASS (exit 0)
+
+[three-leg verification] 2026-11-09
+leg A  baseline integrity: sha256sum -c baseline/SHA256SUMS -> 7 files OK
+leg B  ROLLBACK-stealth.sh -> 5 changed files restored; sha256 == baseline/
+       contract on v1: exit=1 (PASS=10 FAIL=21, stealth contracts absent) -> genuinely reverted
+leg C  replay: git -c core.autocrlf=false apply DIFF.stealth.patch
+       sha256 == pre-rollback v2 for all 5 files (appmem.c 8ada2d6câ€¦, appmem.h 82784377â€¦,
+       appmemctl.c 21507164â€¦, Kbuild a1939f6câ€¦, Kconfig 7196b13bâ€¦)
+       contract after replay: OK 30 contracts hold (exit 0)
+note   core.autocrlf=true on this machine converts LF->CRLF on git apply; replay MUST use
+       git -c core.autocrlf=false apply (recorded in ROLLBACK-stealth.sh header)

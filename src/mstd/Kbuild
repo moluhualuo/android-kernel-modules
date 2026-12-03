@@ -1,0 +1,2 @@
+obj-$(CONFIG_APPMEM_DEBUG) += mstd.o
+mstd-objs := appmem.o

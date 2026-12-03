@@ -1,0 +1,10 @@
+{
+  "timestamp_utc": "2026-11-20T02:32:01.532510+00:00",
+  "returncode": 255,
+  "stdout": "MODULE_STATE\r\nmstd 24576 0 - Live 0x0000000000000000 (O)\r\nabi_version=2 hidden=0 dev_detached=0 name_scrubbed=0\r\nlist_offset=0 kobj_offset=0\r\nSELFTEST\r\nBASELINE: pid=12873 address=0x7ffb8ac6a8 value=0x11223344\r\nMODIFIED: child observed=0xaabbccdd\r\nROLLBACK: child observed=0x11223344\r\nPASS: cross-process read/write/restore\r\nSELFTEST_RC=0\r\nTAINT_AFTER\r\n5636\r\nSTATUS_AFTER\r\nabi_version=2 hidden=0 dev_detached=0 name_scrubbed=0\r\nlist_offset=0 kobj_offset=0",
+  "stderr": "",
+  "kernel_log_since_load": [],
+  "matched_kernel_errors": null,
+  "kernel_log_capture_complete": false,
+  "kernel_error_assessment": "Unavailable: ADB disconnected before the kernel log was collected."
+}
